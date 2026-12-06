@@ -432,7 +432,8 @@ function applyStaticI18n(){
   document.title=tr('appTitle');
   document.querySelectorAll('[data-i18n]').forEach(el=>{ el.textContent=tr(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-html]').forEach(el=>{ el.innerHTML=tr(el.dataset.i18nHtml); });
-  const sel=document.getElementById('langSel'); if(sel) sel.value=lang;
+  const sel=document.getElementById('langSel');
+  if(sel){ sel.value=lang; sel.setAttribute('aria-label', tr('langName')); }
 }
 function rebuildCharts(){
   const hidden=[];
