@@ -1566,8 +1566,8 @@ function replayTrace(sp){
           const steer=(r.steer===null||r.steer===undefined)?null:r.steer;
           const vMps=Math.max(1,vv/3.6);
           let k;
-          if(lat!==null && vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
-          else if(steer!==null) k=clamp(-steer/540*0.03,-0.03,0.03);
+          if(steer!==null) k=clamp(-steer/540*0.08,-0.045,0.045);
+          else if(lat!==null && vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
           else k=0;
           path.push({t:r.t,d,k,v:vv});
           if(r.power!==null && r.power!==undefined) pmax=Math.max(pmax,Math.abs(r.power));
@@ -1625,7 +1625,7 @@ function sampleRow(t){
   const span=Math.max(1e-9,b.t-a.t);
   const f=clamp((t-a.t)/span,0,1);
   const o={t};
-  for(const k of ['speed','steer','accPedal','brake','latAcc','longAcc','power','rpm','torque']) o[k]=lerpVal(a[k],b[k],f);
+  for(const k of ['speed','steer','accPedal','brake','latAcc','longAcc','power','rpm','torque','soc','volt']) o[k]=lerpVal(a[k],b[k],f);
   o.gear=f<0.5?a.gear:b.gear;
   return o;
 }
@@ -1836,6 +1836,8 @@ function drawCockpit(ctx,W,H,r,cache){
   const power=(r.power===null||r.power===undefined)?null:r.power;
   const rpm=(r.rpm===null||r.rpm===undefined)?null:r.rpm;
   const torque=(r.torque===null||r.torque===undefined)?null:r.torque;
+  const soc=(r.soc===null||r.soc===undefined)?null:r.soc;
+  const volt=(r.volt===null||r.volt===undefined)?null:r.volt;
   const isG=cache.gmax<=2;
   const gUnit=isG?'g':'m/s²';
 
@@ -2025,14 +2027,37 @@ function drawCockpit(ctx,W,H,r,cache){
   ctx.fillText(String(Math.round(signedSpeed)),W/2,34);
   ctx.font=CHART_FONT; ctx.fillStyle='#8b9bc4';
   ctx.fillText('km/h',W/2,62);
-  if(gname){
-    const cw=28, ch=18, cy=78;
-    const col=gname==='R'?'#ff5b5b':gname==='P'?'#9fb2dc':gname==='N'?'#ffb020':'#5ea8ff';
-    ctx.fillStyle=rgba(col,.16);
-    roundRectPath(ctx,W/2-cw/2,cy,cw,ch,6); ctx.fill();
-    ctx.strokeStyle=rgba(col,.7); ctx.lineWidth=1; ctx.stroke();
-    ctx.fillStyle=col; ctx.font='700 11px -apple-system,sans-serif';
-    ctx.fillText(gname,W/2,cy+ch/2+0.5);
+
+  // 右上角：电量与电压
+  const bw=32, bh=13, bx=W-24-bw, by=22;
+  ctx.strokeStyle=rgba('#9fb2dc',.6); ctx.lineWidth=1.2;
+  roundRectPath(ctx,bx,by,bw,bh,3); ctx.stroke();
+  ctx.fillStyle=rgba('#9fb2dc',.6);
+  ctx.fillRect(bx+bw+2,by+bh*0.3,3,bh*0.4);
+  const socPct=clamp(soc===null?0:soc,0,100);
+  ctx.fillStyle=socPct>20?'#3ddc84':'#ff5b5b';
+  if(socPct>0){
+    roundRectPath(ctx,bx+2,by+2,Math.max(1,(bw-4)*socPct/100),bh-4,1.5); ctx.fill();
+  }
+  ctx.textAlign='right'; ctx.textBaseline='middle';
+  ctx.font='700 20px -apple-system,BlinkMacSystemFont,sans-serif'; ctx.fillStyle='#e8eefc';
+  ctx.fillText(soc===null?'—':Math.round(soc)+'%',bx-8,by+bh/2+1);
+  ctx.font='11px -apple-system,sans-serif'; ctx.fillStyle='#8b9bc4';
+  ctx.fillText(volt===null?'— V':Math.round(volt)+' V',W-24,by+bh+14);
+
+  // 右侧中间：挡位选择
+  const gears=['P','R','N','D'];
+  const gcol=g=>g==='R'?'#ff5b5b':g==='P'?'#9fb2dc':g==='N'?'#ffb020':'#5ea8ff';
+  let gx=W-24;
+  const gy=H*0.44;
+  ctx.textBaseline='middle'; ctx.textAlign='center';
+  for(let i=gears.length-1;i>=0;i--){
+    const g=gears[i], on=g===gname;
+    const fs=on?30:15;
+    ctx.font=(on?'700 ':'500 ')+fs+'px -apple-system,BlinkMacSystemFont,sans-serif';
+    ctx.fillStyle=on?gcol(g):'rgba(160,180,215,.28)';
+    ctx.fillText(g,gx-fs*0.4,gy);
+    gx-=fs*0.9+18;
   }
 
   // 踏板 + 功率 / 扭矩
@@ -2040,7 +2065,7 @@ function drawCockpit(ctx,W,H,r,cache){
   drawPedalRow(ctx,24,H-112,pw,tr('sAccPedal').replace(/\s*%$/,''),pedal,'#43aa8b');
   drawPedalRow(ctx,24,H-94,pw,tr('sBrake').replace(/\s*%$/,''),brake,'#f94144');
   drawPowerRow(ctx,24,H-64,pw,power,tr('sBattPower'),cache.pmax||40);
-  ctx.font=CHART_FONT; ctx.fillStyle='#8b9bc4'; ctx.textAlign='left'; ctx.textBaseline='middle';
+  ctx.font='12px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'; ctx.fillStyle='#9fb0d6'; ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillText(`${tr('sTorque')} ${torque===null?'—':fmtVal(torque)} N·m · ${tr('sRpm')} ${rpm===null?'—':fmtVal(rpm)}`,24,H-38);
 
   // 方向盘
