@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -98,6 +98,10 @@
     font-size:11px;padding:4px 9px;border-radius:999px;cursor:pointer;white-space:nowrap;
   }
   .qbtn:hover{border-color:#4061a2;color:#fff}
+  .qbtn.dim{opacity:.55}
+  .qgroup{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .qgroup .glabel{font-size:10px;color:#5f6f96;margin-right:2px}
+  .page-note{margin-bottom:14px;font-size:12px;color:#b9c8ea;line-height:1.65;border-left:3px solid var(--accent)}
   .overview-wrap{position:relative;height:66px;width:100%;cursor:crosshair;user-select:none;touch-action:none}
   #overview{position:absolute;inset:0;width:100%;height:100%;display:block}
   .hintline{color:#5f6f96;font-size:10px;margin-top:4px}
@@ -174,9 +178,9 @@
     <div class="brand"><span class="dot"></span><span data-i18n="appTitle">小鹏行车数据看板</span> <small id="brandSub">XPENG DATA</small></div>
     <div id="metaLine" data-i18n="metaWaiting">等待导入数据…</div>
     <select id="langSel" class="langsel" aria-label="Language">
-      <option value="zh">中文</option>
       <option value="en">English</option>
       <option value="fr">Français</option>
+      <option value="zh">中文</option>
     </select>
     <button class="btn" id="openBtn" type="button" data-i18n="importData">导入新数据</button>
   </div>
@@ -314,7 +318,8 @@ const I18N = {
     tTrunk:'尾门状态', lTrunk:'尾门',
     tTpms:'胎压', lTpFL:'左前', lTpFR:'右前', lTpRL:'左后', lTpRR:'右后',
     emptyRange:'当前时段无数据', hDuration:'行驶时长', open:'开启', closed:'关闭',
-    all:'全部', drive:'行驶', charge:'充电',
+    all:'全部', drive:'行驶', charge:'充电', groupDate:'日期', groupTrip:'行程 / 充电', driveShort:'行驶',
+    driveNote:'该时段几乎没有行驶记录（行驶 {d}）。车辆大部分时间处于停车或充电状态，所以驾驶图表接近空白。可以点“行程”里的按钮，或选择更长的时间范围。',
     rows:'行', files:'个文件', points:'个时间点', notImported:'未导入', missing:'缺少 {list}',
     vin:'VIN', model:'车型', merged:'合并结果', coverage:'覆盖',
     infoHint:'已自动过滤 255 / 1023 / 701.25 等无效哨兵值；里程用速度积分计算；相邻记录间隔超过断档阈值（默认 3 分钟，稀疏数据会自动放宽）视为断档，不连线、不计入统计。所有解析都在本地浏览器完成。',
@@ -356,7 +361,8 @@ const I18N = {
     tTrunk:'Trunk status', lTrunk:'Trunk',
     tTpms:'Tire pressure', lTpFL:'Front left', lTpFR:'Front right', lTpRL:'Rear left', lTpRR:'Rear right',
     emptyRange:'No data in this range', hDuration:'Moving time', open:'Open', closed:'Closed',
-    all:'All', drive:'Drive', charge:'Charge',
+    all:'All', drive:'Drive', charge:'Charge', groupDate:'Date', groupTrip:'Trips / charging', driveShort:'driving',
+    driveNote:'Almost no driving in this range ({d} moving). The vehicle was mostly parked or charging, so the driving charts look empty. Try a trip button or a wider time range.',
     rows:'rows', files:'files', points:'points', notImported:'not imported', missing:'Missing: {list}',
     vin:'VIN', model:'Model', merged:'Merged', coverage:'Coverage',
     infoHint:'Sentinel values such as 255 / 1023 / 701.25 are filtered out; distance is integrated from speed; gaps longer than the adaptive threshold (3 minutes by default, relaxed for sparse data) break the line and are excluded from statistics. All parsing happens locally in your browser.',
@@ -398,7 +404,8 @@ const I18N = {
     tTrunk:'État du coffre', lTrunk:'Coffre',
     tTpms:'Pression des pneus', lTpFL:'Avant gauche', lTpFR:'Avant droit', lTpRL:'Arrière gauche', lTpRR:'Arrière droit',
     emptyRange:'Aucune donnée sur cette période', hDuration:'Temps en mouvement', open:'Ouvert', closed:'Fermé',
-    all:'Tout', drive:'Trajet', charge:'Recharge',
+    all:'Tout', drive:'Trajet', charge:'Recharge', groupDate:'Date', groupTrip:'Trajets / recharge', driveShort:'conduite',
+    driveNote:'Presque aucun roulage sur cette période ({d} en mouvement). Le véhicule était surtout stationné ou en charge, donc les graphiques de conduite semblent vides. Essayez un bouton de trajet ou une période plus large.',
     rows:'lignes', files:'fichiers', points:'points', notImported:'non importé', missing:'Manquant : {list}',
     vin:'VIN', model:'Modèle', merged:'Fusion', coverage:'Couverture',
     infoHint:"Les valeurs sentinelles comme 255 / 1023 / 701,25 sont filtrées ; la distance est intégrée à partir de la vitesse ; un intervalle supérieur au seuil adaptatif (3 minutes par défaut, élargi pour les données éparses) coupe la courbe et est exclu des statistiques. Toutes les analyses sont effectuées localement dans le navigateur.",
@@ -415,9 +422,6 @@ function detectLang(){
     const saved=localStorage.getItem('xpeng.lang');
     if(saved && I18N[saved]) return saved;
   }catch(e){}
-  const n=(navigator.language||'zh').toLowerCase();
-  if(n.indexOf('fr')===0) return 'fr';
-  if(n.indexOf('zh')===0) return 'zh';
   return 'en';
 }
 let lang=detectLang();
@@ -481,6 +485,11 @@ function fmtFull(t){
 function fmtHM(t){
   const d = new Date(t*1000);
   return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function fmtSession(t){
+  const d=new Date(t*1000);
+  const day=d.toLocaleDateString(LOCALE[lang],{month:'2-digit',day:'2-digit'});
+  return day+' '+pad2(d.getHours())+':'+pad2(d.getMinutes());
 }
 function fmtDay(t){
   const d = new Date(t*1000);
@@ -1037,6 +1046,12 @@ function buildCharts(){
       spec.page=page;
       host.appendChild(makeCard(spec));
     }
+    if(page==='drive'){
+      const note=document.createElement('div');
+      note.className='card wide page-note';
+      note.id='driveNote'; note.hidden=true;
+      host.insertBefore(note, host.firstChild);
+    }
     if(page==='dash'){
       const info=document.createElement('div');
       info.className='card wide info-card';
@@ -1119,9 +1134,10 @@ function buildXMap(t0,t1,w,padL){
   const avail=Math.max(1,w-gapPx*(sess.length-1));
   const durs=sess.map(x=>Math.max(1,x.b-x.a));
   const total=durs.reduce((x,y)=>x+y,0);
-  let widths=durs.map(d=>Math.max(2,d/total*avail));
-  const sw=widths.reduce((x,y)=>x+y,0);
-  widths=widths.map(x=>x/sw*avail);
+  // 每段至少保留一点宽度，短的行车段在大范围里也不会消失
+  const minW=sess.length<=Math.floor(w/8)?3:1;
+  const rest=Math.max(0,avail-minW*sess.length);
+  const widths=durs.map(d=>minW+d/total*rest);
 
   let cx=padL;
   sess.forEach((x,i)=>{ x.x0=cx; x.x1=cx+widths[i]; cx+=widths[i]+gapPx; });
@@ -1810,11 +1826,29 @@ function setRange(a,b){
   scheduleRender();
 }
 
+function movingInRange(a,b){
+  const rows=data.rows;
+  const i0=lowerBound(rows,a), i1=upperBound(rows,b)-1;
+  let mv=0;
+  for(let i=i0;i<i1;i++){
+    const dt=rows[i+1].t-rows[i].t;
+    if(dt<=0 || dt>(data.gap||GAP)) continue;
+    const v0=rows[i].speed, v1=rows[i+1].speed;
+    const vv=(v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined)?(v0+v1)/2
+           :(v0!==null&&v0!==undefined)?v0
+           :(v1!==null&&v1!==undefined)?v1:null;
+    if(vv!==null && vv>=1) mv+=dt;
+  }
+  return mv;
+}
+
 function updateRangeLabel(){
   const [a,b]=state.range;
   const el=$('#rangeText');
   if(!el) return;
-  el.innerHTML=`${fmtFull(a)}<span class="arrow">→</span>${fmtFull(b)}<span class="muted"> · ${fmtDur(b-a)}</span>`;
+  const mv=movingInRange(a,b);
+  const extra=mv>=1 ? `<span class="muted"> · ${tr('driveShort')} ${fmtDur(mv)}</span>` : '';
+  el.innerHTML=`${fmtFull(a)}<span class="arrow">→</span>${fmtFull(b)}<span class="muted"> · ${fmtDur(b-a)}</span>${extra}`;
 }
 
 /* ================= 快捷时段 ================= */
@@ -1823,26 +1857,57 @@ function buildQuickJumps(){
   box.innerHTML='';
   if(!data.rows.length) return;
 
-  function add(label,a,b){
+  function group(label){
+    const g=document.createElement('div');
+    g.className='qgroup';
+    if(label){
+      const l=document.createElement('span');
+      l.className='glabel'; l.textContent=label;
+      g.appendChild(l);
+    }
+    box.appendChild(g);
+    return g;
+  }
+  function add(host,label,a,b,extraClass){
     const btn=document.createElement('button');
-    btn.type='button'; btn.className='qbtn'; btn.textContent=label;
+    btn.type='button';
+    btn.className='qbtn'+(extraClass?' '+extraClass:'');
+    btn.textContent=label;
     btn.addEventListener('click',()=>setRange(a,b));
-    box.appendChild(btn);
+    host.appendChild(btn);
+    return btn;
   }
 
-  add(tr('all'),data.min,data.max);
+  add(group(''),tr('all'),data.min,data.max);
 
+  // 按天：标出当天真正行驶了多久，避免“选了整天但驾驶页是空的”的困惑
+  const gDay=group(tr('groupDate'));
   const days=new Map();
   for(const r of data.rows){
     const d=fmtDay(r.t);
-    if(!days.has(d)) days.set(d,{a:r.t,b:r.t});
-    days.get(d).b=r.t;
+    if(!days.has(d)) days.set(d,{a:r.t,b:r.t,moveS:0,prev:null});
+    const x=days.get(d);
+    x.b=r.t;
+    if(x.prev){
+      const dt=r.t-x.prev.t;
+      if(dt>0 && dt<=(data.gap||GAP)){
+        const v0=x.prev.speed, v1=r.speed;
+        const vv=(v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined)?(v0+v1)/2
+               :(v0!==null&&v0!==undefined)?v0
+               :(v1!==null&&v1!==undefined)?v1:null;
+        if(vv!==null && vv>=1) x.moveS+=dt;
+      }
+    }
+    x.prev=r;
   }
   for(const [d,span] of days){
     const dt=new Date(d+'T00:00:00');
-    add(dt.toLocaleDateString(LOCALE[lang],{month:'2-digit',day:'2-digit'}),span.a,span.b);
+    const day=dt.toLocaleDateString(LOCALE[lang],{month:'2-digit',day:'2-digit'});
+    if(span.moveS>=1) add(gDay,`${day} · 🚗 ${fmtDur(span.moveS)}`,span.a,span.b);
+    else add(gDay,day,span.a,span.b,'dim');
   }
 
+  const gTrip=group(tr('groupTrip'));
   const sessions=[]; let cur=null, prev=null;
   for(const r of data.rows){
     if(!cur || r.t-prev.t>(data.gap||GAP)){ cur={a:r.t,b:r.t,rows:[]}; sessions.push(cur); }
@@ -1857,8 +1922,8 @@ function buildQuickJumps(){
       if(r.chrgPwr!==null&&r.chrgPwr!==undefined&&r.chrgPwr>0.5) charging=true;
       if(moving&&charging) break;
     }
-    if(charging && chgCount<8){ add(tr('charge')+' '+fmtHM(s.a),s.a,s.b); chgCount++; }
-    else if(moving && driveCount<10){ add(tr('drive')+' '+fmtHM(s.a),s.a,s.b); driveCount++; }
+    if(charging && chgCount<8){ add(gTrip,'⚡ '+fmtSession(s.a),s.a,s.b); chgCount++; }
+    else if(moving && driveCount<10){ add(gTrip,'🚗 '+fmtSession(s.a),s.a,s.b); driveCount++; }
   }
 }
 
@@ -1869,6 +1934,7 @@ function renderActivePage(){
   const kp=$('#kpis');
   kp.hidden = state.tab!=='dash';
   if(state.tab==='dash') renderKPIs();
+  updateDriveNote();
   for(const ch of state.charts.values()){
     if(ch.spec.page===state.tab) renderChart(ch);
   }
@@ -1904,7 +1970,7 @@ function updateMeta(){
   if(data.vins.size) bits.push([...data.vins].join(', '));
   if(data.models.size) bits.push([...data.models].join(', '));
   bits.push(`${fmtInt(data.rows.length)} ${tr('points')}`);
-  bits.push(`${fmtHM(data.min)} → ${fmtHM(data.max)}`);
+  bits.push(`${fmtSession(data.min)} → ${fmtSession(data.max)}`);
   const missing=TYPES.filter(k=>!data.fileInfo[k]);
   if(missing.length) bits.push(tr('missing',{list:missing.map(k=>tr(TYPE_KEY[k])).join(' / ')}));
   $('#metaLine').textContent=bits.join('  ·  ');
@@ -1960,6 +2026,19 @@ function rebuild(){
     updateRangeLabel();
     renderActivePage();
   });
+}
+
+function updateDriveNote(){
+  const el=document.getElementById('driveNote');
+  if(!el) return;
+  if(!data.rows.length){ el.hidden=true; return; }
+  const st=computeStats();
+  if(st.movingS<60){
+    el.hidden=false;
+    el.innerHTML=tr('driveNote',{d:fmtDur(st.movingS)});
+  } else {
+    el.hidden=true;
+  }
 }
 
 /* ================= 文件导入 ================= */

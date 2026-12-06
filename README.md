@@ -1,66 +1,118 @@
-# XPENG Driving Dashboard · 小鹏行车数据看板 · Tableau de bord XPENG
+# XPENG Driving Dashboard
 
-单文件、纯前端的行车数据看板，支持 **中文 / English / Français** 三种界面语言。
+A single-file, front-end-only dashboard for driving-data exports, with a **Chinese / English / French** interface (English by default).
 
-打开 `index.html`，把车辆导出的 CSV 拖进去即可。无需服务器、无需安装、无需联网，数据只在浏览器本地解析，**不会上传到任何地方**。
+Open `index.html`, drop in the CSV files exported by your vehicle, and explore. No server, no install, no internet connection needed. Everything is parsed locally in your browser and **never uploaded anywhere**.
 
-## 功能
+## Features
 
-- **三份 CSV 自动识别**：驾驶操作、三电能量、车身状态；也可以一次导入多个文件，按时间戳合并。
-- **三个图表页 + 概览**：
-  - 概览：里程、行驶时长、平均/最高车速、净能耗、百公里电耗、回收、充电量、SOC、续航、电池温度、数据覆盖。
-  - 驾驶：车速、加速度、方向盘转角、踏板、挡位、总里程。
-  - 能量：SOC/续航、电压/电流、电池功率/充电功率、电池温度、电机转速/扭矩。
-  - 车身：车门、尾门开启区间、四轮胎压。
-- **可拖动的时间范围条**：框选、拖两端、拖中间平移、双击恢复全部；并附带按天、行驶段、充电段的快捷跳转。
-- **压缩无数据空档**：7 天里只有几小时有记录时，默认把长间隔压缩，图表更好看；可随时关闭，回到真实时间轴。
-- **鼠标悬停十字线与数值提示**，点击图例可隐藏/显示曲线。
-- **自动清洗数据**：过滤 `255`、`1023`、`701.25`、`1638.3`、`215` 等无效哨兵值；里程由车速积分得到；间隔超过自适应阈值（默认 3 分钟，稀疏数据会自动放宽）视为断档，不连线、不计入统计。
+- **Automatic CSV detection**: driving, energy and body-status files. Several files can be imported at once and are merged by timestamp.
+- **Three chart pages plus an overview**:
+  - Overview: distance, driving time, average/max speed, net energy, consumption per 100 km, regenerated energy, charged energy, SOC, range, battery temperature, data coverage.
+  - Driving: speed, acceleration, steering angle, pedals, gear, odometer.
+  - Energy: SOC/range, voltage/current, battery/charging power, battery temperature, motor speed/torque.
+  - Body: door and trunk open intervals, four tire pressures.
+- **Draggable time-range bar**: drag a new selection, drag either handle, drag the middle to move, double-click to reset. Quick buttons for days, trips and charging sessions.
+- **Compress gaps**: when only a few hours are recorded over several days, long gaps are compressed by default so the charts stay readable. Turn it off for a true time axis.
+- **Hover crosshair with values**; click a legend item to hide/show a series.
+- **Automatic data cleaning**: sentinel values such as `255`, `1023`, `701.25`, `1638.3` and `215` are filtered out; distance is integrated from speed; gaps longer than an adaptive threshold (3 minutes by default, relaxed for sparse data) break the line and are excluded from statistics.
+- **Built for more than one model**: columns are detected from headers, not hard-coded names.
 
-## 支持的数据
+## Supported data
 
-页面不限于某一个车型，主要靠**表头字段**识别：
+- Time column: `timer`, `timestamp`, `time`, `collect_time`, `ts`, etc. Seconds, milliseconds, microseconds or nanoseconds, as well as ISO / `YYYY-MM-DD HH:mm:ss` text timestamps.
+- Vehicle info: `vin`, `vmodel` (optional).
+- Common field names are matched, for example `esp_vehspd` or `vehicle_speed`, `bms_battvolt` or `battery_voltage`, `ldcu_bms_soc_disp` or `soc`, `ldcu_tpmsprfl` or `tire pressure FL`.
+- Comma, semicolon and tab delimiters are supported, as are decimal commas.
+- Units are normalized when possible: SOC `0.46 → 46%`, tire pressure psi/bar → kPa, voltage mV → V, power W → kW.
+- Same-name files replace each other; different files are merged and de-duplicated by `vin + timestamp`.
 
-- 时间列：`timer`、`timestamp`、`time`、`collect_time`、`ts` 等，支持秒、毫秒、微秒/纳秒时间戳，以及 ISO / `YYYY-MM-DD HH:mm:ss` 文本时间。
-- 车辆信息：`vin`、`vmodel`（可选）。
-- 字段匹配常见命名（如 `esp_vehspd`、`vehicle_speed`、`bms_battvolt`、`battery_voltage`、`ldcu_bms_soc_disp`、`soc`、`ldcu_tpmsprfl`、`tire pressure FL` 等），并按范围/哨兵值过滤。
+## Usage
 
-不同来源的 CSV 也可以混合导入：同名文件会替换，不同文件按 `vin + 时间戳` 去重合并。
+### Locally
 
-## 使用
+1. Download `index.html`.
+2. Double-click to open it in a browser.
+3. Drop in the CSV files, or click "Choose CSV files".
 
-### 本地
+You can also host it on any static server or GitHub Pages.
 
-1. 下载 `index.html`。
-2. 双击在浏览器打开。
-3. 拖入 CSV，或点击“选择 CSV 文件”。
+### Get your data
 
-也可以放到任意静态服务器 / GitHub Pages 上。
-
-### 获取数据
-
-登录小鹏账户下载行车数据：<https://www.xpeng.com/data-act/my-data>
+Sign in to your XPENG account and download your driving data: <https://www.xpeng.com/data-act/my-data>
 
 ### GitHub Pages
 
-1. 仓库 Settings → Pages。
-2. Source 选 `Deploy from a branch`，分支 `main`，目录 `/ (root)`。
-3. 打开 `https://<用户名>.github.io/xpeng-dashboard/`。
+1. Repository Settings → Pages.
+2. Source: `Deploy from a branch`, branch `main`, folder `/ (root)`.
+3. Open `https://<username>.github.io/xpeng-dashboard/`.
 
-## 隐私
+## Privacy
 
-- 所有解析、统计、绘图都在浏览器里完成，没有后端、没有请求上传数据。
-- 仓库里不包含任何真实车辆数据；请勿把带 VIN 的 CSV 提交到公开仓库。
-- 页面本身是静态 HTML，约 85 KB，无第三方依赖、无 CDN。
+- All parsing, statistics and drawing happen in the browser. There is no backend and no request uploads data.
+- This repository contains no real vehicle data. Do not commit CSVs containing a VIN to a public repository.
+- The page is a static HTML file (about 85 KB) with no third-party dependency and no CDN.
 
-## English
+## Development
 
-Single-file, offline, dependency-free dashboard for XPENG driving data exports. Drop in the three CSVs (driving, energy, body status) and explore KPIs and charts. UI available in Chinese, English and French. Everything runs locally in the browser; no data is uploaded. Column detection is header-based, so other models and slightly different export formats work too.
+There is no build step: edit `index.html` directly. All charts are drawn with the native Canvas API. The page exposes `window.__xpeng` (`state`, `data`, `FILES`, `loadTexts`, `stats`, `setRange`, `setLang`, `I18N`) for testing and automation.
+
+---
 
 ## Français
 
-Tableau de bord XPENG en un seul fichier HTML, sans dépendance ni serveur. Déposez les trois fichiers CSV (conduite, énergie, carrosserie) et explorez les indicateurs et graphiques. Interface en chinois, anglais et français. Tout est analysé localement dans le navigateur, aucune donnée n'est envoyée. La détection des colonnes se fait par les en-têtes, ce qui permet de prendre en charge d'autres modèles.
+Tableau de bord XPENG en un seul fichier HTML, sans dépendance ni serveur, avec une interface en **chinois / anglais / français** (anglais par défaut).
 
-## 开发
+Ouvrez `index.html`, déposez les fichiers CSV exportés par votre véhicule et explorez. Aucun serveur, aucune installation, aucune connexion Internet nécessaire : tout est analysé localement dans votre navigateur et **rien n'est envoyé où que ce soit**.
 
-没有构建步骤，直接编辑 `index.html` 即可。图表全部用原生 Canvas 绘制。页面暴露了 `window.__xpeng`（`state`、`data`、`FILES`、`loadTexts`、`stats`、`setRange`、`setLang`、`I18N`）便于自动化测试。
+### Fonctions
+
+- Détection automatique des CSV de conduite, d'énergie et de carrosserie ; fusion par horodatage si plusieurs fichiers sont importés.
+- Trois pages de graphiques plus une vue d'ensemble : distance, temps de conduite, vitesses, énergie nette, consommation, récupération, charge, SOC, autonomie, température batterie, couverture des données ; vitesse, accélération, volant, pédales, rapport, compteur ; SOC/autonomie, tension/courant, puissance, température, moteur ; portes, coffre et pression des pneus.
+- Barre de période déplaçable : nouvelle sélection, poignées, déplacement du milieu, double-clic pour tout afficher, plus des boutons rapides par jour, trajet et recharge.
+- Compression des lacunes (activée par défaut) pour les longues périodes sans données ; désactivable pour un axe temporel réel.
+- Infobulles au survol et légendes cliquables.
+- Nettoyage automatique : valeurs sentinelles (`255`, `1023`, `701.25`, `1638.3`, `215`) filtrées, distance intégrée depuis la vitesse, interruptions au-delà d'un seuil adaptatif (3 minutes par défaut) exclues des statistiques.
+- Conçu pour plusieurs modèles : les colonnes sont détectées d'après les en-têtes.
+
+### Données prises en charge
+
+Colonnes de temps : `timer`, `timestamp`, `time`, `collect_time`, `ts`, etc., en secondes, millisecondes, microsecondes ou nanosecondes, ou au format ISO / `YYYY-MM-DD HH:mm:ss`. Info véhicule : `vin`, `vmodel` (facultatif). Séparateurs virgule, point-virgule ou tabulation, virgule décimale acceptée. Unités normalisées quand c'est possible : SOC `0,46 → 46 %`, pression pneus psi/bar → kPa, tension mV → V, puissance W → kW.
+
+### Utilisation
+
+Téléchargez `index.html` et ouvrez-le par double-clic, puis déposez les CSV. Pour obtenir vos données, connectez-vous à votre compte XPENG : <https://www.xpeng.com/data-act/my-data>. Hébergement statique possible (GitHub Pages : Settings → Pages → branche `main`, dossier `/ (root)`).
+
+### Confidentialité
+
+Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne contient aucune donnée réelle de véhicule ; ne validez pas de CSV contenant un VIN dans un dépôt public. Le fichier fait environ 85 KB, sans dépendance externe.
+
+---
+
+## 中文
+
+单文件、纯前端的行车数据看板，支持 **中文 / English / Français** 三种界面语言（默认英文）。
+
+打开 `index.html`，把车辆导出的 CSV 拖进去即可。无需服务器、无需安装、无需联网，数据只在浏览器本地解析，**不会上传到任何地方**。
+
+### 功能
+
+- 自动识别驾驶操作、三电能量、车身状态三份 CSV；可一次导入多个文件，按时间戳合并。
+- 三个图表页加概览：里程、行驶时长、平均/最高车速、净能耗、百公里电耗、回收、充电量、SOC、续航、电池温度、数据覆盖；车速、加速度、方向盘、踏板、挡位、总里程；电压电流、功率、温度、电机；车门、尾门、胎压。
+- 可拖动的时间范围条：框选、拖两端、拖中间平移、双击恢复全部，并提供按天、行驶、充电的快捷按钮。
+- 压缩无数据空档（默认开启），也可关闭以显示真实时间轴。
+- 鼠标悬停十字线与数值提示，点击图例隐藏/显示曲线。
+- 自动清洗：过滤 `255`、`1023`、`701.25`、`1638.3`、`215` 等哨兵值；里程由车速积分；超过自适应阈值（默认 3 分钟）的间隔视为断档，不连线、不计入统计。
+- 不绑定车型：按表头识别列名，兼容不同字段命名和单位。
+
+### 支持的数据
+
+时间列支持 `timer`、`timestamp`、`time`、`collect_time`、`ts` 等，支持秒/毫秒/微秒/纳秒时间戳以及 ISO、`YYYY-MM-DD HH:mm:ss` 文本时间。车辆信息支持 `vin`、`vmodel`（可选）。支持逗号、分号、制表符分隔和小数逗号。可自动换算 SOC 小数、胎压 psi/bar、电压 mV、功率 W 等单位。
+
+### 使用
+
+下载 `index.html`，双击打开，拖入 CSV。获取数据：登录小鹏账户 <https://www.xpeng.com/data-act/my-data>。也可以部署到任意静态服务器或 GitHub Pages（Settings → Pages → 分支 `main`，目录 `/ (root)`）。
+
+### 隐私
+
+所有解析、统计和绘图都在浏览器本地完成，没有后端，也不会上传数据。仓库不包含任何真实车辆数据；请勿把含 VIN 的 CSV 提交到公开仓库。页面约 85 KB，无第三方依赖和 CDN。
