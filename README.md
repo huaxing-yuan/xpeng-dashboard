@@ -1,5 +1,9 @@
 # XPENG Driving Dashboard
 
+**Languages:** [English](#english) · [Français](#français) · [中文](#中文)
+
+## English
+
 A single-file, front-end-only dashboard for driving-data exports, with a **Chinese / English / French** interface (English by default).
 
 Open `index.html`, drop in the CSV files exported by your vehicle, and explore. No server, no install, no internet connection needed. Everything is parsed locally in your browser and **never uploaded anywhere**.
