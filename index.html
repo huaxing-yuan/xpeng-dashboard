@@ -1889,16 +1889,35 @@ function drawCockpit(ctx,W,H,r,cache){
   const isG=cache.gmax<=2;
   const gUnit=isG?'g':'m/s²';
 
-  const horizon=H*0.36;
+  const path=cache.path||[];
+  const dNow=distAtTime(path,replay.t);
+  const gradeNow=gradeAtDist(path,dNow);
+  const baseHorizon=H*0.36;
+  // 上坡时视线抬高 → 地平线在画面中下移；下坡相反
+  const pitchShift=clamp(gradeNow,-0.12,0.12)*H*1.3;
+  const horizon=baseHorizon+pitchShift;
   const camH=1.25, zNear=3.5;
   const laneHalf=3.25, laneShift=1.6;   // 车辆位于右侧车道中心
-  const f=(H-horizon)*zNear/camH;
+  const f=(H-baseHorizon)*zNear/camH;
   const cx=W/2;
-  const path=cache.path||[];
 
   let grad=ctx.createLinearGradient(0,0,0,horizon);
   grad.addColorStop(0,'#060a16'); grad.addColorStop(.65,'#0c1630'); grad.addColorStop(1,'#1b2f55');
   ctx.fillStyle=grad; ctx.fillRect(0,0,W,horizon);
+
+  // 远山剪影：作为地平线上下移动的参照物
+  ctx.beginPath();
+  ctx.moveTo(0,horizon);
+  for(let x=0;x<=W;x+=6){
+    const hh=H*0.035*(0.55+0.45*Math.sin(x*0.0075+1.2))
+            +H*0.020*(0.50+0.50*Math.sin(x*0.019+0.3));
+    ctx.lineTo(x,horizon-hh);
+  }
+  ctx.lineTo(W,horizon); ctx.closePath();
+  ctx.fillStyle='rgba(8,14,26,.62)'; ctx.fill();
+  ctx.strokeStyle='rgba(140,170,220,.16)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(0,horizon); ctx.lineTo(W,horizon); ctx.stroke();
+
   grad=ctx.createLinearGradient(0,horizon,0,H);
   grad.addColorStop(0,'#0b1322'); grad.addColorStop(1,'#05080f');
   ctx.fillStyle=grad; ctx.fillRect(0,horizon,W,H-horizon);
@@ -1907,7 +1926,6 @@ function drawCockpit(ctx,W,H,r,cache){
   grad.addColorStop(0,'rgba(94,168,255,0)'); grad.addColorStop(.6,'rgba(94,168,255,.14)'); grad.addColorStop(1,'rgba(94,168,255,0)');
   ctx.fillStyle=grad; ctx.fillRect(0,horizon-26,W,42);
 
-  const dNow=distAtTime(path,replay.t);
   const scrollD=scrollAtTime(path,replay.t);
   replay.roadDist=dNow;
   replay.curv=curvAtDist(path,dNow);
@@ -1925,7 +1943,7 @@ function drawCockpit(ctx,W,H,r,cache){
     const dz=Math.max(0.4,z*0.06);
     theta+=curvAtDist(path,dNow+z)*dz;
     x+=Math.sin(theta)*dz;
-    elev+=gradeAtDist(path,dNow+z)*dz;
+    elev+=gradeAtDist(path,dNow+z)*1.6*dz;
     const scale=f/z;
     segs.push({z,x,theta,elev,scale,y:horizon+(camH-elev)*scale});
     z+=dz;
@@ -1965,6 +1983,16 @@ function drawCockpit(ctx,W,H,r,cache){
         const ph=0.85*a.scale;
         ctx.fillStyle=`rgba(170,195,235,${0.45*fade})`;
         ctx.fillRect(px-1,a.y-ph,2,ph);
+      }
+    }
+    if(a.z<34){
+      const on=Math.floor(za/2.2)%2===0;
+      const cw=Math.max(0.6,0.22*a.scale);
+      const col=on?`rgba(230,57,70,${0.6*fade})`:`rgba(232,238,252,${0.5*fade})`;
+      ctx.fillStyle=col;
+      for(const side of [-1,1]){
+        const px=cx+(roadC(a)+side*laneHalf)*a.scale;
+        ctx.fillRect(px-cw/2, a.y-1.5, cw, 3);
       }
     }
     if(Math.floor(za/6)%2===0){
@@ -2117,7 +2145,7 @@ function drawCockpit(ctx,W,H,r,cache){
   drawPowerRow(ctx,24,H-64,pw,power,tr('sBattPower'),cache.pmax||40);
   ctx.font='12px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'; ctx.fillStyle='#9fb0d6'; ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillText(`${tr('sTorque')} ${torque===null?'—':fmtVal(torque)} N·m · ${tr('sRpm')} ${rpm===null?'—':fmtVal(rpm)}`,24,H-38);
-  const grade=gradeAtDist(path,dNow);
+  const grade=gradeNow;
   const gpct=Math.tan(grade)*100;
   replay.grade=gpct;
   ctx.fillStyle=Math.abs(gpct)<0.3?'#6f7fa8':(gpct>0?'#f9c74f':'#4cc9f0');
