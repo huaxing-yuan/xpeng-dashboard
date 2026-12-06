@@ -112,8 +112,8 @@
   .replay-tools select{max-width:320px}
   .cockpit-wrap{position:relative;height:clamp(320px,54vh,560px);margin-top:8px;border-radius:12px;overflow:hidden;background:#070b14}
   .cockpit-wrap canvas{width:100%;height:100%;display:block}
-  .cockpit-wrap:fullscreen{height:100vh;border-radius:0}
-  .cockpit-wrap:fullscreen canvas{height:100vh}
+  #replayCard:fullscreen{background:var(--bg);padding:18px;overflow:auto;border-radius:0}
+  #replayCard:fullscreen .cockpit-wrap{height:calc(100vh - 250px)}
   .profile-wrap{position:relative;height:78px;margin-top:8px}
   .profile-wrap canvas{width:100%;height:100%;display:block}
   .replay-scrub{margin-top:8px}
@@ -1437,7 +1437,7 @@ function setupReplay(){
     drawReplay(); updateReplayUI();
   });
   document.getElementById('replayFull').addEventListener('click',()=>{
-    const el=document.getElementById('cockpitWrap');
+    const el=document.getElementById('replayCard');
     if(!el) return;
     if(document.fullscreenElement) document.exitFullscreen();
     else if(el.requestFullscreen) el.requestFullscreen();
@@ -1651,6 +1651,51 @@ function drawG(ctx,cx,cy,R,lat,lon,unit,lim){
   ctx.fillText(fmtVal(Math.hypot(lat,lon))+' '+unit,cx,cy-R-16);
 }
 
+function lightState(idx,sp){
+  const rows=data.rows;
+  const r=rows[idx];
+  const v=(r.speed===null||r.speed===undefined)?0:r.speed;
+  const pedalRaw=(r.accPedal===null||r.accPedal===undefined)?0:r.accPedal;
+  const brakeRaw=(r.brake===null||r.brake===undefined)?0:r.brake;
+  const pedal=pedalRaw<=1?pedalRaw*100:pedalRaw;
+  const brake=brakeRaw<=1?brakeRaw*100:brakeRaw;
+  if(v<1) return pedal>3?'green':'red';
+  if(brake>20) return 'amber';
+  let t0=r.t;
+  for(let i=idx;i>=sp.i0;i--){
+    const vi=rows[i].speed;
+    if(vi===null||vi===undefined) continue;
+    if(vi<1) return (t0-rows[i].t)<=5?'green':'off';
+    if(t0-rows[i].t>6) break;
+  }
+  return 'off';
+}
+
+function drawTrafficLight(ctx,cx,top,state){
+  const r=7, gap=5, w=r*2+10, h=r*6+gap*4;
+  const x=cx-w/2;
+  ctx.fillStyle='rgba(8,12,22,.88)';
+  roundRectPath(ctx,x,top,w,h,6); ctx.fill();
+  ctx.strokeStyle='rgba(120,150,200,.25)'; ctx.lineWidth=1; ctx.stroke();
+  const lamps=[['red','#ff3b3b'],['amber','#ffb020'],['green','#3ddc84']];
+  lamps.forEach(([k,col],i)=>{
+    const ly=top+gap+r+i*(r*2+gap);
+    if(state===k){
+      const gl=ctx.createRadialGradient(cx,ly,1,cx,ly,r*2.6);
+      gl.addColorStop(0,col);
+      gl.addColorStop(.45,rgba(col,.45));
+      gl.addColorStop(1,rgba(col,0));
+      ctx.beginPath(); ctx.arc(cx,ly,r*2.4,0,Math.PI*2); ctx.fillStyle=gl; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx,ly,r,0,Math.PI*2); ctx.fillStyle=col; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx-r*0.3,ly-r*0.3,r*0.32,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,.75)'; ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(cx,ly,r,0,Math.PI*2);
+      ctx.fillStyle='rgba(255,255,255,.055)'; ctx.fill();
+      ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.lineWidth=1; ctx.stroke();
+    }
+  });
+}
+
 function drawCockpit(ctx,W,H,r,cache){
   const speed=(r.speed===null||r.speed===undefined)?0:r.speed;
   const steer=(r.steer===null||r.steer===undefined)?0:r.steer;
@@ -1800,6 +1845,11 @@ function drawCockpit(ctx,W,H,r,cache){
   if(replay.gTrail.length>26) replay.gTrail.shift();
   const lim=Math.max(0.2,Math.ceil(cache.gmax*10)/10);
   drawG(ctx,W-84,H-66,Math.min(44,W*0.06),lat,lon,gUnit,lim);
+
+  // 红绿灯：刹车黄、停稳红、起步绿
+  const light=lightState(clamp(nearestIndex(replay.t),replaySpan().i0,replaySpan().i1),replaySpan());
+  replay.light=light;
+  drawTrafficLight(ctx,W-42,22,light);
 }
 
 function drawReplayProfile(){

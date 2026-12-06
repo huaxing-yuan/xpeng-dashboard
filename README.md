@@ -22,7 +22,7 @@ Open `index.html`, drop in the CSV files exported by your vehicle, and explore. 
 - **Automatic data cleaning**: sentinel values such as `255`, `1023`, `701.25`, `1638.3` and `215` are filtered out; distance is integrated from speed; gaps longer than an adaptive threshold (3 minutes by default, relaxed for sparse data) break the line and are excluded from statistics.
 - **Built for more than one model**: columns are detected from headers, not hard-coded names.
 - **Insights page**: driving-fingerprint radar, g-g diagram, charging curve, consumption by speed, weekday × hour usage heatmap, cell-temperature spread and a battery-health card (estimated usable capacity, charging losses, charging-session table).
-- **Replay tab**: a cockpit-style forward view. The road is rebuilt from the recorded trajectory (lateral g-force + speed), so it bends like the real drive, with a synchronized speed gauge, steering wheel, accelerator/brake percentages, g-meter and a speed profile of the whole trip. Pick any driving session, play/pause, seek, and choose 1×–50× speed (fullscreen supported).
+- **Replay tab**: a cockpit-style forward view. The road is rebuilt from the recorded trajectory (lateral g-force + speed), so it bends like the real drive, with a synchronized speed gauge, steering wheel, accelerator/brake percentages, g-meter and a speed profile of the whole trip. A traffic light turns amber while braking, red when stopped and green before pulling away. Pick any driving session, play/pause, seek, and choose 1×–50× speed (fullscreen supported).
 - **Export**: download any chart as PNG, or the current range metrics, driving sessions and charging sessions as CSV.
 
 ## Supported data
@@ -82,7 +82,7 @@ Ouvrez `index.html`, déposez les fichiers CSV exportés par votre véhicule et 
 - Nettoyage automatique : valeurs sentinelles (`255`, `1023`, `701.25`, `1638.3`, `215`) filtrées, distance intégrée depuis la vitesse, interruptions au-delà d'un seuil adaptatif (3 minutes par défaut) exclues des statistiques.
 - Conçu pour plusieurs modèles : les colonnes sont détectées d'après les en-têtes.
 - Page **Analyses** : empreinte de conduite (radar), diagramme g-g, courbe de charge, consommation selon la vitesse, carte d'utilisation jour × heure, écart de température des cellules et carte de santé batterie (capacité utile estimée, pertes de charge, tableau des sessions).
-- Onglet **Relecture** : vue cockpit vers l'avant. La route est reconstruite à partir de la trajectoire enregistrée (accélération latérale + vitesse), donc elle se courbe comme la conduite réelle, avec compteur de vitesse, volant, pourcentages accélérateur/frein, accéléromètre et profil de vitesse du trajet complet synchronisés. Choisissez une session, lecture/pause, déplacement, vitesse 1×–50× (plein écran disponible).
+- Onglet **Relecture** : vue cockpit vers l'avant. La route est reconstruite à partir de la trajectoire enregistrée (accélération latérale + vitesse), donc elle se courbe comme la conduite réelle, avec compteur de vitesse, volant, pourcentages accélérateur/frein, accéléromètre et profil de vitesse du trajet complet synchronisés. Un feu passe à l'orange au freinage, au rouge à l'arrêt et au vert avant de repartir. Choisissez une session, lecture/pause, déplacement, vitesse 1×–50× (plein écran disponible).
 - **Export** : PNG de chaque graphique, ou CSV des indicateurs, trajets et sessions de charge de la période.
 
 ### Données prises en charge
@@ -115,7 +115,7 @@ Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne con
 - 自动清洗：过滤 `255`、`1023`、`701.25`、`1638.3`、`215` 等哨兵值；里程由车速积分；超过自适应阈值（默认 3 分钟）的间隔视为断档，不连线、不计入统计。
 - 不绑定车型：按表头识别列名，兼容不同字段命名和单位。
 - **“洞察”页**：驾驶指纹雷达、g-g 图、充电曲线、能耗随车速、星期 × 小时用车热力图、电芯温差和电池健康卡片（估算可用容量、充电损耗、充电会话表）。
-- **回放标签页**：座舱前视视角。前方道路由真实行车轨迹重建（横向 G 值 + 车速），因此会像实际驾驶一样弯曲、偏移，并有同步的车速表、方向盘、油门/刹车百分比、G 值仪和整段行程的速度曲线。可选择任意行驶会话，播放/暂停、拖动进度、1×–50× 倍速，支持全屏。
+- **回放标签页**：座舱前视视角。前方道路由真实行车轨迹重建（横向 G 值 + 车速），因此会像实际驾驶一样弯曲、偏移，并有同步的车速表、方向盘、油门/刹车百分比、G 值仪和整段行程的速度曲线。红绿灯会在刹车时变黄、停稳时变红、起步前变绿。可选择任意行驶会话，播放/暂停、拖动进度、1×–50× 倍速，支持全屏。
 - **导出**：单个图表导出 PNG，当前区间的指标、行程和充电会话导出 CSV。
 
 ### 支持的数据
