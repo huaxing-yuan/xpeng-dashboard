@@ -110,8 +110,10 @@
   .legend + .dlbtn{margin-left:8px}
   .replay-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
   .replay-tools select{max-width:320px}
-  .replay-stage{position:relative;height:300px;margin-top:6px}
-  .replay-stage canvas{width:100%;height:100%;display:block}
+  .cockpit-wrap{position:relative;height:clamp(320px,54vh,560px);margin-top:8px;border-radius:12px;overflow:hidden;background:#070b14}
+  .cockpit-wrap canvas{width:100%;height:100%;display:block}
+  .cockpit-wrap:fullscreen{height:100vh;border-radius:0}
+  .cockpit-wrap:fullscreen canvas{height:100vh}
   .replay-scrub{margin-top:8px}
   .replay-scrub input{width:100%;accent-color:var(--accent)}
   .replay-stats{color:#8b9bc4;font-size:11px;margin-top:5px;display:flex;gap:14px;flex-wrap:wrap}
@@ -268,6 +270,7 @@
       <button data-tab="energy" type="button" data-i18n="tabEnergy">能量</button>
       <button data-tab="body" type="button" data-i18n="tabBody">车身</button>
       <button data-tab="insight" type="button" data-i18n="tabInsight">洞察</button>
+      <button data-tab="replay" type="button" data-i18n="tabReplay">回放</button>
     </nav>
 
     <section id="kpis" class="kpis"></section>
@@ -277,6 +280,7 @@
     <section id="page-energy" class="page"></section>
     <section id="page-body" class="page"></section>
     <section id="page-insight" class="page"></section>
+    <section id="page-replay" class="page"></section>
   </div>
 </div>
 
@@ -356,7 +360,7 @@ const I18N = {
     toastMissing:'缺少驾驶操作 / 三电能量文件', toastLoaded:'已载入 {n} 个文件',
     toastParse:'解析失败：{msg}', langName:'语言',
     typeOperation:'驾驶操作', typeEnergy:'三电能量', typeStatus:'车身状态',
-    tabInsight:'洞察', tFingerprint:'驾驶指纹', tGg:'g-g 图（加速度）', tChargeCurve:'充电曲线',
+    tabInsight:'洞察', tabReplay:'回放', replayFull:'全屏', tFingerprint:'驾驶指纹', tGg:'g-g 图（加速度）', tChargeCurve:'充电曲线',
     tEff:'能耗随车速', tHeat:'用车热力图', tSpread:'电芯温差', tBattHealth:'电池健康', sSpread:'温差',
     rSmooth:'平顺', rAccel:'加速', rBrake:'制动', rCorner:'过弯', rSpeed:'车速', rEco:'能效',
     ggNote:'横轴横向 · 纵轴纵向', chargeNote:'按 SOC 分箱的平均充电功率', effNote:'每 10 km/h 的平均能耗',
@@ -414,7 +418,7 @@ const I18N = {
     toastMissing:'Missing driving / energy files', toastLoaded:'Loaded {n} files',
     toastParse:'Parse failed: {msg}', langName:'Language',
     typeOperation:'Driving', typeEnergy:'Energy', typeStatus:'Body status',
-    tabInsight:'Insights', tFingerprint:'Driving fingerprint', tGg:'g-g diagram (acceleration)', tChargeCurve:'Charging curve',
+    tabInsight:'Insights', tabReplay:'Replay', replayFull:'Fullscreen', tFingerprint:'Driving fingerprint', tGg:'g-g diagram (acceleration)', tChargeCurve:'Charging curve',
     tEff:'Consumption by speed', tHeat:'Usage heatmap', tSpread:'Cell temperature spread', tBattHealth:'Battery health', sSpread:'Spread',
     rSmooth:'Smoothness', rAccel:'Acceleration', rBrake:'Braking', rCorner:'Cornering', rSpeed:'Speed', rEco:'Efficiency',
     ggNote:'X: lateral · Y: longitudinal', chargeNote:'Average charging power per SOC bin', effNote:'Average consumption per 10 km/h',
@@ -472,7 +476,7 @@ const I18N = {
     toastMissing:'Fichiers conduite / énergie manquants', toastLoaded:'{n} fichiers chargés',
     toastParse:"Échec de l'analyse : {msg}", langName:'Langue',
     typeOperation:'Conduite', typeEnergy:'Énergie', typeStatus:'Carrosserie',
-    tabInsight:'Analyses', tFingerprint:'Empreinte de conduite', tGg:'Diagramme g-g (accélération)', tChargeCurve:'Courbe de charge',
+    tabInsight:'Analyses', tabReplay:'Relecture', replayFull:'Plein écran', tFingerprint:'Empreinte de conduite', tGg:'Diagramme g-g (accélération)', tChargeCurve:'Courbe de charge',
     tEff:'Consommation selon la vitesse', tHeat:'Carte d\'utilisation', tSpread:'Écart de température des cellules', tBattHealth:'Santé de la batterie', sSpread:'Écart',
     rSmooth:'Douceur', rAccel:'Accélération', rBrake:'Freinage', rCorner:'Virage', rSpeed:'Vitesse', rEco:'Efficacité',
     ggNote:'X : latéral · Y : longitudinal', chargeNote:'Puissance de charge moyenne par palier de SOC', effNote:'Consommation moyenne par 10 km/h',
@@ -516,7 +520,7 @@ function rebuildCharts(){
   const hidden=[];
   for(const [id,ch] of state.charts) for(const k of ch.hidden) hidden.push(id+'|'+k);
   state.charts.clear(); state.built=false;
-  for(const p of ['dash','drive','energy','body','insight']){
+  for(const p of ['dash','drive','energy','body','insight','replay']){
     const el=document.getElementById('page-'+p); if(el) el.innerHTML='';
   }
   buildCharts();
@@ -1142,7 +1146,8 @@ function chartSpecs(){
         {key:'tSpread',label:tr('sSpread'),color:'#ffd166'},
         {key:'tMax',label:tr('sTMax'),color:C.tMax},
         {key:'tMin',label:tr('sTMin'),color:C.tMin}]}
-    ]
+    ],
+    replay:[]
   };
 }
 
@@ -1353,7 +1358,7 @@ function renderBatteryCard(){
   el.innerHTML=html;
 }
 
-const replay={idx:0, t:0, playing:false, speed:10, raf:null, span:null, canvas:null};
+const replay={idx:0, t:0, playing:false, speed:10, raf:null, span:null, canvas:null, curv:0, roadDist:0, gTrail:[], lastDraw:0};
 let replayCache={key:null,pts:null,vmax:100,gmax:0.5};
 
 function makeReplayCard(){
@@ -1368,10 +1373,11 @@ function makeReplayCard(){
         <select id="replaySpeed" class="langsel">
           ${[1,2,5,10,20,50].map(v=>`<option value="${v}"${v===replay.speed?' selected':''}>${v}×</option>`).join('')}
         </select>
+        <button class="btn" id="replayFull" type="button" title="${tr('replayFull')}" aria-label="${tr('replayFull')}">⛶</button>
         <span id="replayClock" class="replay-clock"></span>
       </div>
     </div>
-    <div class="replay-stage"><canvas id="replayCanvas"></canvas></div>
+    <div class="cockpit-wrap" id="cockpitWrap"><canvas id="replayCanvas"></canvas></div>
     <div class="replay-scrub"><input type="range" id="replaySeek" min="0" max="1000" value="0" /></div>
     <div id="replayStats" class="replay-stats"></div>
   `;
@@ -1392,6 +1398,11 @@ function setupReplay(){
   if(sel.dataset.bound==='1'){ updateReplayUI(); return; }
   sel.dataset.bound='1';
   const list=replayList();
+  if(replay.span===null && list.length){
+    let best=0;
+    for(let i=0;i<list.length;i++) if(list[i].movingS > list[best].movingS) best=i;
+    replay.idx=best;
+  }
   sel.innerHTML=list.map((s,i)=>`<option value="${i}"${i===replay.idx?' selected':''}>${fmtSession(s.a)} · ${fmtDur(s.b-s.a)} · ${fmtVal(s.distM/1000)} km</option>`).join('');
   const span=replaySpan();
   if(span && replay.span!==span.a){ replay.t=span.a; replay.playing=false; replay.span=span.a; }
@@ -1402,6 +1413,7 @@ function setupReplay(){
     replay.idx=Number(e.target.value);
     const sp=replaySpan();
     replay.t=sp?sp.a:0; replay.span=sp?sp.a:null;
+    replay.curv=0; replay.roadDist=0; replay.gTrail=[]; replay.lastDraw=0;
     drawReplay(); updateReplayUI();
   });
   document.getElementById('replayPlay').addEventListener('click',()=>{
@@ -1421,6 +1433,16 @@ function setupReplay(){
     replay.t=sp.a+(Number(e.target.value)/1000)*(sp.b-sp.a);
     drawReplay(); updateReplayUI();
   });
+  document.getElementById('replayFull').addEventListener('click',()=>{
+    const el=document.getElementById('cockpitWrap');
+    if(!el) return;
+    if(document.fullscreenElement) document.exitFullscreen();
+    else if(el.requestFullscreen) el.requestFullscreen();
+  });
+  if(!replay.fsBound){
+    replay.fsBound=true;
+    document.addEventListener('fullscreenchange',()=>{ if(state.tab==='replay') drawReplay(); });
+  }
   drawReplay(); updateReplayUI();
 }
 
@@ -1480,135 +1502,279 @@ function replayTrace(sp){
   return replayCache;
 }
 
+function roundRectPath(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  if(ctx.roundRect) ctx.roundRect(x,y,w,h,r);
+  else ctx.rect(x,y,w,h);
+}
+
+function drawWheel(ctx,cx,cy,R,deg){
+  const rot=clamp(deg,-540,540)*Math.PI/180;
+  const rim=Math.max(6,R*0.16);
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate(rot);
+
+  ctx.beginPath(); ctx.arc(0,0,R+1,0,Math.PI*2);
+  ctx.lineWidth=rim+4; ctx.strokeStyle='rgba(0,0,0,.5)'; ctx.stroke();
+
+  const rg=ctx.createLinearGradient(0,-R,0,R);
+  rg.addColorStop(0,'#43567e'); rg.addColorStop(.45,'#22304f'); rg.addColorStop(1,'#0e1628');
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2);
+  ctx.lineWidth=rim; ctx.strokeStyle=rg; ctx.stroke();
+
+  ctx.beginPath(); ctx.arc(0,0,R-rim*0.34,Math.PI*1.05,Math.PI*1.95);
+  ctx.lineWidth=rim*0.22; ctx.strokeStyle='rgba(150,180,230,.35)'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(0,0,R+rim*0.34,Math.PI*0.08,Math.PI*0.92);
+  ctx.lineWidth=rim*0.18; ctx.strokeStyle='rgba(0,0,0,.4)'; ctx.stroke();
+
+  ctx.beginPath(); ctx.arc(0,0,R,-Math.PI/2-0.07,-Math.PI/2+0.07);
+  ctx.lineWidth=rim*0.5; ctx.strokeStyle='#5ea8ff'; ctx.stroke();
+
+  const spoke=ang=>{
+    ctx.save(); ctx.rotate(ang);
+    const len=R*0.9, w0=R*0.105, w1=R*0.058;
+    ctx.beginPath();
+    ctx.moveTo(-w0,R*0.14); ctx.lineTo(w0,R*0.14); ctx.lineTo(w1,len); ctx.lineTo(-w1,len);
+    ctx.closePath();
+    const g=ctx.createLinearGradient(0,0,0,len);
+    g.addColorStop(0,'#2e4064'); g.addColorStop(1,'#151f36');
+    ctx.fillStyle=g; ctx.fill();
+    ctx.strokeStyle='rgba(120,150,200,.18)'; ctx.lineWidth=1; ctx.stroke();
+    ctx.restore();
+  };
+  spoke(0);
+  spoke(Math.PI/2);
+  spoke(-Math.PI/2);
+
+  const hg=ctx.createRadialGradient(-R*0.05,-R*0.05,R*0.02,0,0,R*0.24);
+  hg.addColorStop(0,'#3a4f78'); hg.addColorStop(1,'#0f182b');
+  ctx.beginPath(); ctx.arc(0,0,R*0.21,0,Math.PI*2);
+  ctx.fillStyle=hg; ctx.fill();
+  ctx.strokeStyle='rgba(140,170,220,.28)'; ctx.lineWidth=1; ctx.stroke();
+  ctx.beginPath(); ctx.arc(0,0,R*0.065,0,Math.PI*2);
+  ctx.fillStyle='#5ea8ff'; ctx.fill();
+
+  ctx.restore();
+}
+
+function drawPedal(ctx,x,y,w,label,v,color){
+  ctx.font=CHART_FONT; ctx.textBaseline='bottom';
+  ctx.textAlign='left'; ctx.fillStyle='#8b9bc4';
+  ctx.fillText(label,x,y-3);
+  ctx.textAlign='right'; ctx.fillStyle='#6f7fa8';
+  ctx.fillText(Math.round(v)+'%',x+w,y-3);
+  ctx.fillStyle='rgba(255,255,255,.07)';
+  roundRectPath(ctx,x,y,w,7,3.5); ctx.fill();
+  if(v>0){
+    ctx.fillStyle=color;
+    roundRectPath(ctx,x,y,Math.max(2,w*v/100),7,3.5); ctx.fill();
+  }
+}
+
+function drawG(ctx,cx,cy,R,lat,lon,unit,lim){
+  ctx.strokeStyle='rgba(255,255,255,.10)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx,cy,R*0.5,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx-R,cy); ctx.lineTo(cx+R,cy);
+  ctx.moveTo(cx,cy-R); ctx.lineTo(cx,cy+R); ctx.stroke();
+
+  const trail=replay.gTrail||[];
+  for(let i=0;i<trail.length;i++){
+    const al=(i+1)/trail.length*0.5;
+    ctx.beginPath();
+    ctx.arc(cx+clamp(trail[i][0]/lim,-1,1)*R, cy+clamp(-trail[i][1]/lim,-1,1)*R, 2, 0, Math.PI*2);
+    ctx.fillStyle=`rgba(249,199,79,${al})`; ctx.fill();
+  }
+
+  const px=cx+clamp(lat/lim,-1,1)*R, py=cy+clamp(-lon/lim,-1,1)*R;
+  ctx.beginPath(); ctx.arc(px,py,5,0,Math.PI*2);
+  ctx.fillStyle='#f9c74f'; ctx.fill();
+  ctx.lineWidth=1.5; ctx.strokeStyle='#0b1020'; ctx.stroke();
+
+  ctx.font=CHART_FONT; ctx.textAlign='center'; ctx.textBaseline='top';
+  ctx.fillStyle='#8b9bc4'; ctx.fillText(unit,cx,cy+R+5);
+  ctx.fillStyle='#e8eefc';
+  ctx.fillText(fmtVal(Math.hypot(lat,lon))+' '+unit,cx,cy-R-16);
+}
+
+function drawCockpit(ctx,W,H,r,cache){
+  const speed=(r.speed===null||r.speed===undefined)?0:r.speed;
+  const steer=(r.steer===null||r.steer===undefined)?0:r.steer;
+  const lat=(r.latAcc===null||r.latAcc===undefined)?0:r.latAcc;
+  const lon=(r.longAcc===null||r.longAcc===undefined)?0:r.longAcc;
+  const pedalRaw=(r.accPedal===null||r.accPedal===undefined)?0:r.accPedal;
+  const brakeRaw=(r.brake===null||r.brake===undefined)?0:r.brake;
+  const pedal=clamp(pedalRaw<=1?pedalRaw*100:pedalRaw,0,100);
+  const brake=clamp(brakeRaw<=1?brakeRaw*100:brakeRaw,0,100);
+  const isG=cache.gmax<=2;
+  const gUnit=isG?'g':'m/s²';
+  const latMps2=lat*(isG?9.81:1);
+
+  const horizon=H*0.36;
+  const camH=1.25, zNear=3.5, roadHalf=3.4;
+  const f=(H-horizon)*zNear/camH;
+  const cx=W/2;
+
+  let grad=ctx.createLinearGradient(0,0,0,horizon);
+  grad.addColorStop(0,'#060a16'); grad.addColorStop(.65,'#0c1630'); grad.addColorStop(1,'#1b2f55');
+  ctx.fillStyle=grad; ctx.fillRect(0,0,W,horizon);
+  grad=ctx.createLinearGradient(0,horizon,0,H);
+  grad.addColorStop(0,'#0b1322'); grad.addColorStop(1,'#05080f');
+  ctx.fillStyle=grad; ctx.fillRect(0,horizon,W,H-horizon);
+
+  grad=ctx.createLinearGradient(0,horizon-26,0,horizon+16);
+  grad.addColorStop(0,'rgba(94,168,255,0)'); grad.addColorStop(.6,'rgba(94,168,255,.14)'); grad.addColorStop(1,'rgba(94,168,255,0)');
+  ctx.fillStyle=grad; ctx.fillRect(0,horizon-26,W,42);
+
+  // 曲率：优先用横向加速度，低速时退回方向盘角度；做平滑避免抖动
+  const vMps=Math.max(1,speed/3.6);
+  let target;
+  if(speed>3) target=latMps2/Math.max(vMps*vMps,16)*2.2;
+  else target=-steer/540*0.06;
+  target=clamp(target,-0.03,0.03);
+  replay.curv=(replay.curv||0)+(target-(replay.curv||0))*0.14;
+  const curv=replay.curv;
+
+  const now=performance.now();
+  const dt=replay.lastDraw?clamp((now-replay.lastDraw)/1000,0,0.15):0;
+  replay.lastDraw=now;
+  replay.roadDist=(replay.roadDist||0)+speed/3.6*dt;
+  const roadDist=replay.roadDist;
+
+  const segs=[];
+  let z=1.6, x=0, theta=0;
+  while(z<170){
+    const dz=Math.max(0.4,z*0.06);
+    theta+=curv*dz;
+    x+=Math.sin(theta)*dz;
+    segs.push({z,x,scale:f/z,y:horizon+camH*f/z});
+    z+=dz;
+  }
+
+  ctx.beginPath();
+  segs.forEach((s,i)=>{
+    const px=cx+(s.x-roadHalf)*s.scale;
+    i?ctx.lineTo(px,s.y):ctx.moveTo(px,s.y);
+  });
+  for(let i=segs.length-1;i>=0;i--){
+    const s=segs[i];
+    ctx.lineTo(cx+(s.x+roadHalf)*s.scale,s.y);
+  }
+  ctx.closePath();
+  grad=ctx.createLinearGradient(0,horizon,0,H);
+  grad.addColorStop(0,'rgba(38,52,80,.95)');
+  grad.addColorStop(.5,'#151f33');
+  grad.addColorStop(1,'#0d1422');
+  ctx.fillStyle=grad; ctx.fill();
+
+  for(let i=0;i<segs.length-1;i++){
+    const a=segs[i], b=segs[i+1];
+    const za=a.z+roadDist, zb=b.z+roadDist;
+    if(Math.floor(za/8)!==Math.floor(zb/8)){
+      ctx.beginPath();
+      ctx.moveTo(cx+(a.x-roadHalf)*a.scale,a.y);
+      ctx.lineTo(cx+(a.x+roadHalf)*a.scale,a.y);
+      ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.lineWidth=1; ctx.stroke();
+    }
+    if(Math.floor(za/20)!==Math.floor(zb/20)){
+      for(const side of [-1,1]){
+        const px=cx+(a.x+side*(roadHalf+0.7))*a.scale;
+        const ph=0.85*a.scale;
+        ctx.fillStyle='rgba(170,195,235,.45)';
+        ctx.fillRect(px-1,a.y-ph,2,ph);
+      }
+    }
+    if(Math.floor(za/6)%2===0){
+      const wa=Math.max(0.6,0.09*a.scale), wb=Math.max(0.6,0.09*b.scale);
+      ctx.beginPath();
+      ctx.moveTo(cx+a.x*a.scale-wa,a.y); ctx.lineTo(cx+a.x*a.scale+wa,a.y);
+      ctx.lineTo(cx+b.x*b.scale+wb,b.y); ctx.lineTo(cx+b.x*b.scale-wb,b.y);
+      ctx.closePath(); ctx.fillStyle='rgba(225,235,255,.5)'; ctx.fill();
+    }
+  }
+
+  for(const side of [-1,1]){
+    for(const [lw,col] of [[6,'rgba(94,168,255,.10)'],[2,'rgba(230,240,255,.68)']]){
+      ctx.beginPath();
+      segs.forEach((s,i)=>{
+        const px=cx+(s.x+side*roadHalf)*s.scale;
+        i?ctx.lineTo(px,s.y):ctx.moveTo(px,s.y);
+      });
+      ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke();
+    }
+  }
+
+  // 暗角
+  const vg=ctx.createRadialGradient(W/2,H*0.42,Math.min(W,H)*0.3,W/2,H*0.42,Math.max(W,H)*0.72);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,.42)');
+  ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+
+  // 仪表台
+  const dashTop=H-128;
+  ctx.beginPath();
+  ctx.moveTo(0,H); ctx.lineTo(0,dashTop+18);
+  ctx.quadraticCurveTo(W*0.5,dashTop-30,W,dashTop+18);
+  ctx.lineTo(W,H); ctx.closePath();
+  grad=ctx.createLinearGradient(0,dashTop,0,H);
+  grad.addColorStop(0,'rgba(19,28,48,.97)'); grad.addColorStop(1,'#080c16');
+  ctx.fillStyle=grad; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0,dashTop+18);
+  ctx.quadraticCurveTo(W*0.5,dashTop-30,W,dashTop+18);
+  ctx.strokeStyle='rgba(120,150,200,.16)'; ctx.lineWidth=1; ctx.stroke();
+
+  // 车速
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#e8eefc'; ctx.font='700 40px -apple-system,BlinkMacSystemFont,sans-serif';
+  const spdTxt=String(Math.round(speed));
+  ctx.fillText(spdTxt,24,H-52);
+  const spdW=ctx.measureText(spdTxt).width;
+  ctx.font=CHART_FONT; ctx.fillStyle='#8b9bc4';
+  ctx.fillText('km/h',24+spdW+6,H-52);
+
+  // 踏板百分比
+  const pw=Math.min(160,W*0.15);
+  drawPedal(ctx,24,H-104,pw,tr('sAccPedal').replace(/\s*%$/,''),pedal,'#43aa8b');
+  drawPedal(ctx,24,H-86,pw,tr('sBrake').replace(/\s*%$/,''),brake,'#f94144');
+
+  // 方向盘
+  drawWheel(ctx,W/2,H-58,Math.min(58,W*0.07),-steer*2.5);
+
+  // G 值
+  replay.gTrail=replay.gTrail||[];
+  replay.gTrail.push([lat,lon]);
+  if(replay.gTrail.length>26) replay.gTrail.shift();
+  const lim=Math.max(0.2,Math.ceil(cache.gmax*10)/10);
+  drawG(ctx,W-84,H-66,Math.min(44,W*0.06),lat,lon,gUnit,lim);
+}
+
 function drawReplay(){
   const canvas=document.getElementById('replayCanvas');
   if(!canvas) return;
   const wrap=canvas.parentElement;
   const W=wrap.clientWidth, H=wrap.clientHeight;
-  if(W<40 || H<40) return;
+  if(W<80 || H<80) return;
   const dpr=Math.min(2,window.devicePixelRatio||1);
-  canvas.width=Math.round(W*dpr); canvas.height=Math.round(H*dpr);
-  canvas.style.width=W+'px'; canvas.style.height=H+'px';
+  if(canvas.width!==Math.round(W*dpr) || canvas.height!==Math.round(H*dpr)){
+    canvas.width=Math.round(W*dpr); canvas.height=Math.round(H*dpr);
+    canvas.style.width=W+'px'; canvas.style.height=H+'px';
+  }
   const ctx=canvas.getContext('2d');
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
 
   const sp=replaySpan();
-  ctx.fillStyle='rgba(9,15,30,.35)'; ctx.fillRect(0,0,W,H);
   if(!sp){
-    ctx.fillStyle='#6f7fa8'; ctx.font='12px -apple-system,sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle='#070b14'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#6f7fa8'; ctx.font='12px -apple-system,sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.fillText(tr('replayEmpty'),W/2,H/2);
     return;
   }
-  const cache=replayTrace(sp);
   const idx=clamp(nearestIndex(replay.t),sp.i0,sp.i1);
   const r=data.rows[idx];
-  const speed=(r.speed===null||r.speed===undefined)?0:r.speed;
-  const steer=(r.steer===null||r.steer===undefined)?0:r.steer;
-  const pedalRaw=(r.accPedal===null||r.accPedal===undefined)?0:r.accPedal;
-  const brakeRaw=(r.brake===null||r.brake===undefined)?0:r.brake;
-  const pedal=clamp(pedalRaw<=1?pedalRaw*100:pedalRaw,0,100);
-  const brake=clamp(brakeRaw<=1?brakeRaw*100:brakeRaw,0,100);
-  const lat=(r.latAcc===null||r.latAcc===undefined)?0:r.latAcc;
-  const lon=(r.longAcc===null||r.longAcc===undefined)?0:r.longAcc;
-  const vmax=cache.vmax;
-  const glim=Math.max(0.2,Math.ceil(cache.gmax*10)/10);
-  const gUnit=glim<=2?'g':'m/s²';
-  ctx.font='10px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
-
-  /* --- 车速表 --- */
-  const gx=W*0.27, gy=Math.min(H*0.42,108), gr=Math.max(34,Math.min(66,W*0.13,H*0.2));
-  const a0=Math.PI*0.78, a1=Math.PI*2.22;
-  const frac=clamp(speed/vmax,0,1);
-  ctx.lineWidth=Math.max(6,gr*0.13); ctx.lineCap='round';
-  ctx.beginPath(); ctx.arc(gx,gy,gr,a0,a1); ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.stroke();
-  const grad=ctx.createLinearGradient(gx-gr,gy+gr,gx+gr,gy-gr);
-  grad.addColorStop(0,'#4cc9f0'); grad.addColorStop(.7,'#7ee0c0'); grad.addColorStop(1,'#ff6b6b');
-  ctx.beginPath(); ctx.arc(gx,gy,gr,a0,a0+(a1-a0)*frac); ctx.strokeStyle=grad; ctx.stroke();
-  ctx.lineWidth=1; ctx.strokeStyle='rgba(255,255,255,.18)';
-  for(let k=0;k<=8;k++){
-    const a=a0+(a1-a0)*k/8;
-    const c=Math.cos(a), si=Math.sin(a);
-    ctx.beginPath(); ctx.moveTo(gx+c*(gr-8),gy+si*(gr-8)); ctx.lineTo(gx+c*gr,gy+si*gr); ctx.stroke();
-  }
-  const na=a0+(a1-a0)*frac;
-  ctx.beginPath(); ctx.moveTo(gx,gy); ctx.lineTo(gx+Math.cos(na)*(gr-10),gy+Math.sin(na)*(gr-10));
-  ctx.strokeStyle='#e8eefc'; ctx.lineWidth=2.2; ctx.stroke();
-  ctx.beginPath(); ctx.arc(gx,gy,3.2,0,Math.PI*2); ctx.fillStyle='#e8eefc'; ctx.fill();
-  ctx.fillStyle='#e8eefc'; ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.font='bold 30px -apple-system,BlinkMacSystemFont,sans-serif';
-  ctx.fillText(String(Math.round(speed)),gx,gy+gr*0.52);
-  ctx.font='10px -apple-system,sans-serif'; ctx.fillStyle='#8b9bc4';
-  ctx.fillText('km/h',gx,gy+gr*0.52+18);
-  ctx.fillStyle='#6f7fa8'; ctx.textAlign='left'; ctx.textBaseline='top';
-  ctx.fillText(fmtClock(replay.t),8,6);
-
-  /* --- 方向盘 --- */
-  const wx=W*0.73, wy=gy, wr=Math.max(26,Math.min(46,W*0.09));
-  const rot=clamp(steer,-540,540)*Math.PI/180;
-  ctx.save(); ctx.translate(wx,wy);
-  ctx.beginPath(); ctx.arc(0,0,wr,0,Math.PI*2); ctx.strokeStyle='rgba(255,255,255,.2)'; ctx.lineWidth=Math.max(5,wr*0.16); ctx.stroke();
-  ctx.rotate(rot);
-  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=Math.max(4,wr*0.12); ctx.lineCap='round';
-  ctx.beginPath(); ctx.arc(0,0,wr*0.42,Math.PI*0.15,Math.PI*0.85); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(0,-wr*0.42); ctx.lineTo(0,-wr*0.92); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-wr*0.38,wr*0.22); ctx.lineTo(wr*0.38,wr*0.22); ctx.stroke();
-  ctx.beginPath(); ctx.arc(0,0,wr*0.14,0,Math.PI*2); ctx.fillStyle='#5ea8ff'; ctx.fill();
-  ctx.restore();
-  ctx.fillStyle='#8b9bc4'; ctx.textAlign='center'; ctx.textBaseline='top';
-  ctx.fillText(fmtVal(steer)+'°',wx,wy+wr+6);
-
-  /* --- 踏板 --- */
-  const barY=Math.min(H-112,gy+gr+24);
-  const barW=Math.max(80,W*0.26);
-  const bar=(x,y,label,v,color)=>{
-    ctx.fillStyle='#8b9bc4'; ctx.textAlign='left'; ctx.textBaseline='bottom';
-    ctx.fillText(label,x,y-4);
-    ctx.fillStyle='rgba(255,255,255,.07)'; ctx.beginPath();
-    if(ctx.roundRect) ctx.roundRect(x,y,barW,8,4); else ctx.rect(x,y,barW,8);
-    ctx.fill();
-    if(v>0){
-      ctx.fillStyle=color; ctx.beginPath();
-      if(ctx.roundRect) ctx.roundRect(x,y,Math.max(2,barW*v/100),8,4); else ctx.rect(x,y,Math.max(2,barW*v/100),8);
-      ctx.fill();
-    }
-    ctx.fillStyle='#6f7fa8'; ctx.textAlign='right'; ctx.textBaseline='bottom';
-    ctx.fillText(Math.round(v)+'%',x+barW,y-4);
-  };
-  bar(18,barY,tr('sAccPedal'),pedal,'#43aa8b');
-  bar(18,barY+30,tr('sBrake'),brake,'#f94144');
-
-  /* --- g 圆 --- */
-  const hx=W-72, hy=barY+16, hr=Math.max(28,Math.min(38,W*0.07));
-  ctx.strokeStyle='rgba(255,255,255,.08)';
-  for(const k of [1,0.5]){ ctx.beginPath(); ctx.arc(hx,hy,hr*k,0,Math.PI*2); ctx.stroke(); }
-  ctx.beginPath(); ctx.moveTo(hx-hr,hy); ctx.lineTo(hx+hr,hy); ctx.moveTo(hx,hy-hr); ctx.lineTo(hx,hy+hr); ctx.stroke();
-  const dx=clamp(lat/glim,-1,1)*hr, dy=clamp(-lon/glim,-1,1)*hr;
-  ctx.beginPath(); ctx.arc(hx+dx,hy+dy,4.5,0,Math.PI*2); ctx.fillStyle='#f9c74f'; ctx.fill();
-  ctx.fillStyle='#8b9bc4'; ctx.textAlign='center'; ctx.textBaseline='top';
-  ctx.fillText(gUnit,hx,hy+hr+5);
-
-  /* --- 车速轨迹 --- */
-  const tx=14, ty=H-52, tw=W-28, th=32;
-  ctx.fillStyle='rgba(255,255,255,.025)'; ctx.fillRect(tx,ty,tw,th);
-  const spanT=Math.max(1,sp.b-sp.a);
-  const X=t=>tx+(t-sp.a)/spanT*tw;
-  const Y=v=>ty+th-clamp(v/vmax,0,1)*(th-4);
-  ctx.beginPath();
-  cache.pts.forEach(([t,v],i)=>{ i?ctx.lineTo(X(t),Y(v)):ctx.moveTo(X(t),Y(v)); });
-  ctx.strokeStyle='rgba(94,168,255,.35)'; ctx.lineWidth=1; ctx.stroke();
-  // 已播放部分
-  ctx.save(); ctx.beginPath(); ctx.rect(tx,ty,X(replay.t)-tx,th); ctx.clip();
-  ctx.beginPath();
-  cache.pts.forEach(([t,v],i)=>{ i?ctx.lineTo(X(t),Y(v)):ctx.moveTo(X(t),Y(v)); });
-  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=1.8; ctx.stroke();
-  ctx.restore();
-  const cx=X(replay.t);
-  ctx.strokeStyle='#fff'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(cx,ty); ctx.lineTo(cx,ty+th); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx,Y(speed),3.2,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
-  ctx.fillStyle='#6f7fa8'; ctx.textAlign='left'; ctx.textBaseline='top';
-  ctx.fillText(fmtClock(sp.a),tx,ty+th+4);
-  ctx.textAlign='right'; ctx.fillText(fmtClock(sp.b),tx+tw,ty+th+4);
+  drawCockpit(ctx,W,H,r,replayTrace(sp));
 }
 
 function buildCharts(){
@@ -1622,8 +1788,10 @@ function buildCharts(){
       host.appendChild(makeCard(spec));
     }
     if(page==='insight'){
-      host.appendChild(makeReplayCard());
       host.appendChild(makeBatteryCard());
+    }
+    if(page==='replay'){
+      host.appendChild(makeReplayCard());
     }
     if(page==='drive'){
       const note=document.createElement('div');
@@ -2973,7 +3141,8 @@ function renderActivePage(){
   const kp=$('#kpis');
   kp.hidden = state.tab!=='dash';
   if(state.tab==='dash') renderKPIs();
-  if(state.tab==='insight'){ renderBatteryCard(); setupReplay(); if(replay.playing) drawReplay(); }
+  if(state.tab==='insight') renderBatteryCard();
+  if(state.tab==='replay'){ setupReplay(); drawReplay(); }
   else pauseReplay();
   updateDriveNote();
   for(const ch of state.charts.values()){

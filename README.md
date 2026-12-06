@@ -22,7 +22,7 @@ Open `index.html`, drop in the CSV files exported by your vehicle, and explore. 
 - **Automatic data cleaning**: sentinel values such as `255`, `1023`, `701.25`, `1638.3` and `215` are filtered out; distance is integrated from speed; gaps longer than an adaptive threshold (3 minutes by default, relaxed for sparse data) break the line and are excluded from statistics.
 - **Built for more than one model**: columns are detected from headers, not hard-coded names.
 - **Insights page**: driving-fingerprint radar, g-g diagram, charging curve, consumption by speed, weekday × hour usage heatmap, cell-temperature spread and a battery-health card (estimated usable capacity, charging losses, charging-session table).
-- **Trip replay**: pick a driving session and replay it with a synchronized speed gauge, steering wheel, pedals and g-meter. Play/pause and 1×–50× speed.
+- **Replay tab**: a cockpit-style forward view where the road bends with the lateral g-force, plus a synchronized speed gauge, steering wheel, accelerator/brake percentages and g-meter. Pick any driving session, play/pause, seek, and choose 1×–50× speed (fullscreen supported).
 - **Export**: download any chart as PNG, or the current range metrics, driving sessions and charging sessions as CSV.
 
 ## Supported data
@@ -82,7 +82,7 @@ Ouvrez `index.html`, déposez les fichiers CSV exportés par votre véhicule et 
 - Nettoyage automatique : valeurs sentinelles (`255`, `1023`, `701.25`, `1638.3`, `215`) filtrées, distance intégrée depuis la vitesse, interruptions au-delà d'un seuil adaptatif (3 minutes par défaut) exclues des statistiques.
 - Conçu pour plusieurs modèles : les colonnes sont détectées d'après les en-têtes.
 - Page **Analyses** : empreinte de conduite (radar), diagramme g-g, courbe de charge, consommation selon la vitesse, carte d'utilisation jour × heure, écart de température des cellules et carte de santé batterie (capacité utile estimée, pertes de charge, tableau des sessions).
-- **Relecture de trajet** : choisissez une session de conduite et relisez-la avec compteur de vitesse, volant, pédales et accéléromètre synchronisés. Lecture/pause et vitesse 1×–50×.
+- Onglet **Relecture** : vue cockpit vers l'avant, route qui se courbe selon l'accélération latérale, avec compteur de vitesse, volant, pourcentages accélérateur/frein et accéléromètre synchronisés. Choisissez une session, lecture/pause, déplacement, vitesse 1×–50× (plein écran disponible).
 - **Export** : PNG de chaque graphique, ou CSV des indicateurs, trajets et sessions de charge de la période.
 
 ### Données prises en charge
@@ -115,7 +115,7 @@ Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne con
 - 自动清洗：过滤 `255`、`1023`、`701.25`、`1638.3`、`215` 等哨兵值；里程由车速积分；超过自适应阈值（默认 3 分钟）的间隔视为断档，不连线、不计入统计。
 - 不绑定车型：按表头识别列名，兼容不同字段命名和单位。
 - **“洞察”页**：驾驶指纹雷达、g-g 图、充电曲线、能耗随车速、星期 × 小时用车热力图、电芯温差和电池健康卡片（估算可用容量、充电损耗、充电会话表）。
-- **行程回放**：选择一个行驶会话，速度表、方向盘、踏板和加速度仪同步回放；支持播放/暂停与 1×–50× 倍速。
+- **回放标签页**：座舱前视视角，前方道路随横向 G 值弯曲，并有同步的车速表、方向盘、油门/刹车百分比和 G 值仪。可选择任意行驶会话，播放/暂停、拖动进度、1×–50× 倍速，支持全屏。
 - **导出**：单个图表导出 PNG，当前区间的指标、行程和充电会话导出 CSV。
 
 ### 支持的数据
