@@ -114,6 +114,8 @@
   .cockpit-wrap canvas{width:100%;height:100%;display:block}
   .cockpit-wrap:fullscreen{height:100vh;border-radius:0}
   .cockpit-wrap:fullscreen canvas{height:100vh}
+  .profile-wrap{position:relative;height:78px;margin-top:8px}
+  .profile-wrap canvas{width:100%;height:100%;display:block}
   .replay-scrub{margin-top:8px}
   .replay-scrub input{width:100%;accent-color:var(--accent)}
   .replay-stats{color:#8b9bc4;font-size:11px;margin-top:5px;display:flex;gap:14px;flex-wrap:wrap}
@@ -1378,6 +1380,7 @@ function makeReplayCard(){
       </div>
     </div>
     <div class="cockpit-wrap" id="cockpitWrap"><canvas id="replayCanvas"></canvas></div>
+    <div class="profile-wrap"><canvas id="replayProfile"></canvas></div>
     <div class="replay-scrub"><input type="range" id="replaySeek" min="0" max="1000" value="0" /></div>
     <div id="replayStats" class="replay-stats"></div>
   `;
@@ -1498,14 +1501,57 @@ function replayTrace(sp){
     if(r.latAcc!==null&&r.latAcc!==undefined) gmax=Math.max(gmax,Math.abs(r.latAcc));
     if(r.longAcc!==null&&r.longAcc!==undefined) gmax=Math.max(gmax,Math.abs(r.longAcc));
   }
-  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax};
+  const isG=gmax<=2;
+  // 按行驶距离记录真实曲率，用来画前方道路
+  const path=[]; let d=0, prev=null;
+  for(let i=sp.i0;i<=sp.i1;i++){
+    const r=rows[i];
+    if(prev){
+      const dt=r.t-prev.t;
+      if(dt>0 && dt<=(data.gap||GAP)){
+        const v0=prev.speed, v1=r.speed;
+        const vv=(v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined)?(v0+v1)/2
+               :(v0!==null&&v0!==undefined)?v0
+               :(v1!==null&&v1!==undefined)?v1:null;
+        if(vv!==null && vv>=0){
+          d+=vv/3.6*dt;
+          const lat=(r.latAcc===null||r.latAcc===undefined)?null:r.latAcc;
+          const steer=(r.steer===null||r.steer===undefined)?null:r.steer;
+          const vMps=Math.max(1,vv/3.6);
+          let k;
+          if(lat!==null && vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
+          else if(steer!==null) k=clamp(-steer/540*0.03,-0.03,0.03);
+          else k=0;
+          path.push({t:r.t,d,k});
+        }
+      }
+    }
+    prev=r;
+  }
+  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path};
   return replayCache;
 }
 
-function roundRectPath(ctx,x,y,w,h,r){
-  ctx.beginPath();
-  if(ctx.roundRect) ctx.roundRect(x,y,w,h,r);
-  else ctx.rect(x,y,w,h);
+function distAtTime(path,t){
+  if(!path.length) return 0;
+  if(t<=path[0].t) return 0;
+  if(t>=path[path.length-1].t) return path[path.length-1].d;
+  let lo=0, hi=path.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].t<t) lo=mid+1; else hi=mid; }
+  return path[lo].d;
+}
+
+function curvAtDist(path,target){
+  if(!path.length) return 0;
+  if(target<=path[0].d) return path[0].k;
+  if(target>=path[path.length-1].d) return path[path.length-1].k;
+  let lo=0, hi=path.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].d<target) lo=mid+1; else hi=mid; }
+  const WIN=6;
+  let sum=0, cnt=0;
+  for(let i=lo;i<path.length && path[i].d<=target+WIN;i++){ sum+=path[i].k; cnt++; }
+  for(let i=lo-1;i>=0 && path[i].d>=target-WIN;i--){ sum+=path[i].k; cnt++; }
+  return cnt?sum/cnt:path[lo].k;
 }
 
 function drawWheel(ctx,cx,cy,R,deg){
@@ -1556,6 +1602,12 @@ function drawWheel(ctx,cx,cy,R,deg){
   ctx.fillStyle='#5ea8ff'; ctx.fill();
 
   ctx.restore();
+}
+
+function roundRectPath(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  if(ctx.roundRect) ctx.roundRect(x,y,w,h,r);
+  else ctx.rect(x,y,w,h);
 }
 
 function drawPedal(ctx,x,y,w,label,v,color){
@@ -1610,12 +1662,13 @@ function drawCockpit(ctx,W,H,r,cache){
   const brake=clamp(brakeRaw<=1?brakeRaw*100:brakeRaw,0,100);
   const isG=cache.gmax<=2;
   const gUnit=isG?'g':'m/s²';
-  const latMps2=lat*(isG?9.81:1);
 
   const horizon=H*0.36;
-  const camH=1.25, zNear=3.5, roadHalf=3.4;
+  const camH=1.25, zNear=3.5;
+  const laneHalf=3.25, laneShift=1.6;   // 车辆位于右侧车道中心
   const f=(H-horizon)*zNear/camH;
   const cx=W/2;
+  const path=cache.path||[];
 
   let grad=ctx.createLinearGradient(0,0,0,horizon);
   grad.addColorStop(0,'#060a16'); grad.addColorStop(.65,'#0c1630'); grad.addColorStop(1,'#1b2f55');
@@ -1628,39 +1681,36 @@ function drawCockpit(ctx,W,H,r,cache){
   grad.addColorStop(0,'rgba(94,168,255,0)'); grad.addColorStop(.6,'rgba(94,168,255,.14)'); grad.addColorStop(1,'rgba(94,168,255,0)');
   ctx.fillStyle=grad; ctx.fillRect(0,horizon-26,W,42);
 
-  // 曲率：优先用横向加速度，低速时退回方向盘角度；做平滑避免抖动
-  const vMps=Math.max(1,speed/3.6);
-  let target;
-  if(speed>3) target=latMps2/Math.max(vMps*vMps,16)*2.2;
-  else target=-steer/540*0.06;
-  target=clamp(target,-0.03,0.03);
-  replay.curv=(replay.curv||0)+(target-(replay.curv||0))*0.14;
-  const curv=replay.curv;
+  const dNow=distAtTime(path,replay.t);
+  replay.roadDist=dNow;
+  replay.curv=curvAtDist(path,dNow);
 
-  const now=performance.now();
-  const dt=replay.lastDraw?clamp((now-replay.lastDraw)/1000,0,0.15):0;
-  replay.lastDraw=now;
-  replay.roadDist=(replay.roadDist||0)+speed/3.6*dt;
-  const roadDist=replay.roadDist;
+  // 车身侧倾：G 越大，地平线倾斜越明显
+  const roll=clamp(lat/(isG?0.35:3.5),-1,1)*0.045;
+  ctx.save();
+  ctx.translate(cx,horizon);
+  ctx.rotate(roll);
+  ctx.translate(-cx,-horizon);
 
   const segs=[];
   let z=1.6, x=0, theta=0;
   while(z<170){
     const dz=Math.max(0.4,z*0.06);
-    theta+=curv*dz;
+    theta+=curvAtDist(path,dNow+z)*dz;
     x+=Math.sin(theta)*dz;
-    segs.push({z,x,scale:f/z,y:horizon+camH*f/z});
+    segs.push({z,x,theta,scale:f/z,y:horizon+camH*f/z});
     z+=dz;
   }
+  const roadC=s=>s.x-laneShift;
 
   ctx.beginPath();
   segs.forEach((s,i)=>{
-    const px=cx+(s.x-roadHalf)*s.scale;
+    const px=cx+(roadC(s)-laneHalf)*s.scale;
     i?ctx.lineTo(px,s.y):ctx.moveTo(px,s.y);
   });
   for(let i=segs.length-1;i>=0;i--){
     const s=segs[i];
-    ctx.lineTo(cx+(s.x+roadHalf)*s.scale,s.y);
+    ctx.lineTo(cx+(roadC(s)+laneHalf)*s.scale,s.y);
   }
   ctx.closePath();
   grad=ctx.createLinearGradient(0,horizon,0,H);
@@ -1671,16 +1721,16 @@ function drawCockpit(ctx,W,H,r,cache){
 
   for(let i=0;i<segs.length-1;i++){
     const a=segs[i], b=segs[i+1];
-    const za=a.z+roadDist, zb=b.z+roadDist;
+    const za=a.z+dNow, zb=b.z+dNow;
     if(Math.floor(za/8)!==Math.floor(zb/8)){
       ctx.beginPath();
-      ctx.moveTo(cx+(a.x-roadHalf)*a.scale,a.y);
-      ctx.lineTo(cx+(a.x+roadHalf)*a.scale,a.y);
+      ctx.moveTo(cx+(roadC(a)-laneHalf)*a.scale,a.y);
+      ctx.lineTo(cx+(roadC(a)+laneHalf)*a.scale,a.y);
       ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.lineWidth=1; ctx.stroke();
     }
     if(Math.floor(za/20)!==Math.floor(zb/20)){
       for(const side of [-1,1]){
-        const px=cx+(a.x+side*(roadHalf+0.7))*a.scale;
+        const px=cx+(roadC(a)+side*(laneHalf+0.7))*a.scale;
         const ph=0.85*a.scale;
         ctx.fillStyle='rgba(170,195,235,.45)';
         ctx.fillRect(px-1,a.y-ph,2,ph);
@@ -1689,22 +1739,25 @@ function drawCockpit(ctx,W,H,r,cache){
     if(Math.floor(za/6)%2===0){
       const wa=Math.max(0.6,0.09*a.scale), wb=Math.max(0.6,0.09*b.scale);
       ctx.beginPath();
-      ctx.moveTo(cx+a.x*a.scale-wa,a.y); ctx.lineTo(cx+a.x*a.scale+wa,a.y);
-      ctx.lineTo(cx+b.x*b.scale+wb,b.y); ctx.lineTo(cx+b.x*b.scale-wb,b.y);
+      ctx.moveTo(cx+roadC(a)*a.scale-wa,a.y);
+      ctx.lineTo(cx+roadC(a)*a.scale+wa,a.y);
+      ctx.lineTo(cx+roadC(b)*b.scale+wb,b.y);
+      ctx.lineTo(cx+roadC(b)*b.scale-wb,b.y);
       ctx.closePath(); ctx.fillStyle='rgba(225,235,255,.5)'; ctx.fill();
     }
   }
 
   for(const side of [-1,1]){
-    for(const [lw,col] of [[6,'rgba(94,168,255,.10)'],[2,'rgba(230,240,255,.68)']]){
+    for(const [lw,col] of [[7,'rgba(94,168,255,.10)'],[2,'rgba(230,240,255,.7)']]){
       ctx.beginPath();
       segs.forEach((s,i)=>{
-        const px=cx+(s.x+side*roadHalf)*s.scale;
+        const px=cx+(roadC(s)+side*laneHalf)*s.scale;
         i?ctx.lineTo(px,s.y):ctx.moveTo(px,s.y);
       });
       ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke();
     }
   }
+  ctx.restore();
 
   // 暗角
   const vg=ctx.createRadialGradient(W/2,H*0.42,Math.min(W,H)*0.3,W/2,H*0.42,Math.max(W,H)*0.72);
@@ -1749,6 +1802,74 @@ function drawCockpit(ctx,W,H,r,cache){
   drawG(ctx,W-84,H-66,Math.min(44,W*0.06),lat,lon,gUnit,lim);
 }
 
+function drawReplayProfile(){
+  const canvas=document.getElementById('replayProfile');
+  if(!canvas) return;
+  const wrap=canvas.parentElement;
+  const W=wrap.clientWidth, H=wrap.clientHeight;
+  if(W<60 || H<30) return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  if(canvas.width!==Math.round(W*dpr) || canvas.height!==Math.round(H*dpr)){
+    canvas.width=Math.round(W*dpr); canvas.height=Math.round(H*dpr);
+    canvas.style.width=W+'px'; canvas.style.height=H+'px';
+  }
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+
+  const sp=replaySpan();
+  if(!sp) return;
+  const cache=replayTrace(sp);
+  const t0=sp.a, t1=Math.max(sp.a+1,sp.b);
+  const padL=36, padR=10, padT=8, padB=16;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  const vmax=cache.vmax;
+  const X=t=>padL+(t-t0)/(t1-t0)*w;
+  const Y=v=>padT+h-clamp(v/vmax,0,1)*h;
+
+  ctx.font=CHART_FONT;
+  ctx.textAlign='right'; ctx.textBaseline='middle';
+  for(const v of [0, Math.round(vmax/2), Math.round(vmax)]){
+    const y=Y(v);
+    ctx.strokeStyle='rgba(255,255,255,.055)';
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+w,y); ctx.stroke();
+    ctx.fillStyle='#6f7fa8'; ctx.fillText(String(v),padL-6,y);
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(X(t0),Y(0));
+  for(const [t,v] of cache.pts) ctx.lineTo(X(t),Y(v));
+  ctx.lineTo(X(t1),Y(0));
+  ctx.closePath();
+  let grad=ctx.createLinearGradient(0,padT,0,padT+h);
+  grad.addColorStop(0,'rgba(94,168,255,.32)');
+  grad.addColorStop(1,'rgba(94,168,255,.02)');
+  ctx.fillStyle=grad; ctx.fill();
+
+  ctx.beginPath();
+  cache.pts.forEach(([t,v],i)=>{ i?ctx.lineTo(X(t),Y(v)):ctx.moveTo(X(t),Y(v)); });
+  ctx.strokeStyle='rgba(94,168,255,.5)'; ctx.lineWidth=1.2; ctx.stroke();
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(padL,padT,Math.max(0,X(replay.t)-padL),h); ctx.clip();
+  ctx.beginPath();
+  cache.pts.forEach(([t,v],i)=>{ i?ctx.lineTo(X(t),Y(v)):ctx.moveTo(X(t),Y(v)); });
+  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=1.8; ctx.stroke();
+  ctx.restore();
+
+  const px=X(replay.t);
+  ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(px,padT); ctx.lineTo(px,padT+h); ctx.stroke();
+  const row=data.rows[clamp(nearestIndex(replay.t),sp.i0,sp.i1)];
+  const vNow=(row&&row.speed!==null&&row.speed!==undefined)?row.speed:0;
+  ctx.beginPath(); ctx.arc(px,Y(vNow),3,0,Math.PI*2);
+  ctx.fillStyle='#fff'; ctx.fill();
+
+  ctx.fillStyle='#6f7fa8'; ctx.textBaseline='top';
+  ctx.textAlign='left'; ctx.fillText(fmtClock(t0),padL,padT+h+4);
+  ctx.textAlign='right'; ctx.fillText(fmtClock(t1),padL+w,padT+h+4);
+}
+
 function drawReplay(){
   const canvas=document.getElementById('replayCanvas');
   if(!canvas) return;
@@ -1775,6 +1896,7 @@ function drawReplay(){
   const idx=clamp(nearestIndex(replay.t),sp.i0,sp.i1);
   const r=data.rows[idx];
   drawCockpit(ctx,W,H,r,replayTrace(sp));
+  drawReplayProfile();
 }
 
 function buildCharts(){
