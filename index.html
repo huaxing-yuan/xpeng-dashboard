@@ -1518,7 +1518,7 @@ function replayTrace(sp){
   }
   const isG=gmax<=2;
   // 按行驶距离记录真实曲率，用来画前方道路
-  const path=[]; let d=0, prev=null;
+  const path=[]; let d=0, prev=null, pmax=0;
   for(let i=sp.i0;i<=sp.i1;i++){
     const r=rows[i];
     if(prev){
@@ -1538,6 +1538,7 @@ function replayTrace(sp){
           else if(steer!==null) k=clamp(-steer/540*0.03,-0.03,0.03);
           else k=0;
           path.push({t:r.t,d,k,v:vv});
+          if(r.power!==null && r.power!==undefined) pmax=Math.max(pmax,Math.abs(r.power));
         }
       }
     }
@@ -1555,7 +1556,7 @@ function replayTrace(sp){
     }
   }
   if(run && run.t1-run.t0>=4) stops.push(run);
-  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path,stops};
+  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path,stops,pmax:Math.max(20,pmax)};
   return replayCache;
 }
 
@@ -1587,7 +1588,7 @@ function sampleRow(t){
   const span=Math.max(1e-9,b.t-a.t);
   const f=clamp((t-a.t)/span,0,1);
   const o={t};
-  for(const k of ['speed','steer','accPedal','brake','latAcc','longAcc']) o[k]=lerpVal(a[k],b[k],f);
+  for(const k of ['speed','steer','accPedal','brake','latAcc','longAcc','power','rpm','torque']) o[k]=lerpVal(a[k],b[k],f);
   return o;
 }
 
@@ -1660,18 +1661,42 @@ function roundRectPath(ctx,x,y,w,h,r){
   else ctx.rect(x,y,w,h);
 }
 
-function drawPedal(ctx,x,y,w,label,v,color){
-  ctx.font=CHART_FONT; ctx.textBaseline='bottom';
+function drawPedalRow(ctx,x,y,w,label,v,color){
+  ctx.font=CHART_FONT; ctx.textBaseline='middle';
   ctx.textAlign='left'; ctx.fillStyle='#8b9bc4';
-  ctx.fillText(label,x,y-3);
+  ctx.fillText(label,x,y);
   ctx.textAlign='right'; ctx.fillStyle='#6f7fa8';
-  ctx.fillText(Math.round(v)+'%',x+w,y-3);
+  ctx.fillText(Math.round(v)+'%',x+64,y);
+  const bx=x+72, bw=Math.max(24,w-72);
   ctx.fillStyle='rgba(255,255,255,.07)';
-  roundRectPath(ctx,x,y,w,7,3.5); ctx.fill();
+  roundRectPath(ctx,bx,y-3.5,bw,7,3.5); ctx.fill();
   if(v>0){
     ctx.fillStyle=color;
-    roundRectPath(ctx,x,y,Math.max(2,w*v/100),7,3.5); ctx.fill();
+    roundRectPath(ctx,bx,y-3.5,Math.max(2,bw*v/100),7,3.5); ctx.fill();
   }
+}
+
+function drawPowerRow(ctx,x,y,w,kw,label,pmax){
+  ctx.font=CHART_FONT; ctx.textBaseline='middle';
+  ctx.textAlign='left'; ctx.fillStyle='#8b9bc4';
+  ctx.fillText(label,x,y-13);
+  const bx=x+72, bw=Math.max(24,w-72), mid=bx+bw/2;
+  const val=(kw===null||kw===undefined)?0:kw;
+  ctx.textAlign='right';
+  ctx.fillStyle=val<0?'#3ddc84':(val>0?'#f9844a':'#6f7fa8');
+  ctx.fillText((val>0?'+':'')+fmtVal(val)+' kW',x+w,y-13);
+  ctx.fillStyle='rgba(255,255,255,.07)';
+  roundRectPath(ctx,bx,y-4,bw,8,4); ctx.fill();
+  const frac=clamp(Math.abs(val)/pmax,0,1);
+  if(val<0){
+    ctx.fillStyle='#3ddc84';
+    roundRectPath(ctx,mid-bw/2*frac,y-4,Math.max(1,bw/2*frac),8,4); ctx.fill();
+  } else if(val>0){
+    ctx.fillStyle='#f9844a';
+    roundRectPath(ctx,mid,y-4,Math.max(1,bw/2*frac),8,4); ctx.fill();
+  }
+  ctx.strokeStyle='rgba(255,255,255,.22)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(mid,y-7); ctx.lineTo(mid,y+7); ctx.stroke();
 }
 
 function drawG(ctx,cx,cy,R,lat,lon,unit,lim){
@@ -1770,6 +1795,9 @@ function drawCockpit(ctx,W,H,r,cache){
   const brakeRaw=(r.brake===null||r.brake===undefined)?0:r.brake;
   const pedal=clamp(pedalRaw<=1?pedalRaw*100:pedalRaw,0,100);
   const brake=clamp(brakeRaw<=1?brakeRaw*100:brakeRaw,0,100);
+  const power=(r.power===null||r.power===undefined)?null:r.power;
+  const rpm=(r.rpm===null||r.rpm===undefined)?null:r.rpm;
+  const torque=(r.torque===null||r.torque===undefined)?null:r.torque;
   const isG=cache.gmax<=2;
   const gUnit=isG?'g':'m/s²';
 
@@ -1958,10 +1986,13 @@ function drawCockpit(ctx,W,H,r,cache){
   ctx.font=CHART_FONT; ctx.fillStyle='#8b9bc4';
   ctx.fillText('km/h',W/2,62);
 
-  // 踏板百分比
-  const pw=Math.min(160,W*0.15);
-  drawPedal(ctx,24,H-104,pw,tr('sAccPedal').replace(/\s*%$/,''),pedal,'#43aa8b');
-  drawPedal(ctx,24,H-86,pw,tr('sBrake').replace(/\s*%$/,''),brake,'#f94144');
+  // 踏板 + 功率 / 扭矩
+  const pw=Math.min(200,W*0.19);
+  drawPedalRow(ctx,24,H-112,pw,tr('sAccPedal').replace(/\s*%$/,''),pedal,'#43aa8b');
+  drawPedalRow(ctx,24,H-94,pw,tr('sBrake').replace(/\s*%$/,''),brake,'#f94144');
+  drawPowerRow(ctx,24,H-64,pw,power,tr('sBattPower'),cache.pmax||40);
+  ctx.font=CHART_FONT; ctx.fillStyle='#8b9bc4'; ctx.textAlign='left'; ctx.textBaseline='middle';
+  ctx.fillText(`${tr('sTorque')} ${torque===null?'—':fmtVal(torque)} N·m · ${tr('sRpm')} ${rpm===null?'—':fmtVal(rpm)}`,24,H-38);
 
   // 方向盘
   drawWheel(ctx,W/2,H-58,Math.min(58,W*0.07),-steer*2.5);
