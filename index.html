@@ -1478,6 +1478,9 @@ function updateReplayUI(){
   const stats=document.getElementById('replayStats');
   const sp=replaySpan();
   if(btn) btn.textContent=replay.playing?'⏸':'▶';
+  const nowMs=performance.now();
+  if(replay.playing && nowMs-(replay.lastUi||0)<90) return;
+  replay.lastUi=nowMs;
   if(!sp){ if(clock) clock.textContent=''; if(stats) stats.textContent=tr('replayEmpty'); return; }
   if(clock) clock.textContent=`${fmtClock(replay.t)} · ${fmtDur(Math.max(0,replay.t-sp.a))} / ${fmtDur(sp.b-sp.a)}`;
   if(seek) seek.value=String(Math.round(clamp((replay.t-sp.a)/Math.max(1,sp.b-sp.a),0,1)*1000));
@@ -1522,13 +1525,25 @@ function replayTrace(sp){
           if(lat!==null && vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
           else if(steer!==null) k=clamp(-steer/540*0.03,-0.03,0.03);
           else k=0;
-          path.push({t:r.t,d,k});
+          path.push({t:r.t,d,k,v:vv});
         }
       }
     }
     prev=r;
   }
-  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path};
+  const stops=[];
+  let run=null;
+  for(const e of path){
+    if(e.v<1){
+      if(!run) run={t0:e.t,d0:e.d,t1:e.t,d1:e.d};
+      else { run.t1=e.t; run.d1=e.d; }
+    } else if(run){
+      if(run.t1-run.t0>=4) stops.push(run);
+      run=null;
+    }
+  }
+  if(run && run.t1-run.t0>=4) stops.push(run);
+  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path,stops};
   return replayCache;
 }
 
@@ -1538,7 +1553,30 @@ function distAtTime(path,t){
   if(t>=path[path.length-1].t) return path[path.length-1].d;
   let lo=0, hi=path.length-1;
   while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].t<t) lo=mid+1; else hi=mid; }
-  return path[lo].d;
+  const b=path[lo], a=path[lo-1]||b;
+  const f=b.t===a.t?1:clamp((t-a.t)/(b.t-a.t),0,1);
+  return a.d+(b.d-a.d)*f;
+}
+
+function lerpVal(a,b,f){
+  if(a===null||a===undefined) return b;
+  if(b===null||b===undefined) return a;
+  return a+(b-a)*f;
+}
+
+/* 1 Hz 数据在秒与秒之间线性插值，画面才不会一跳一跳 */
+function sampleRow(t){
+  const rows=data.rows;
+  if(!rows.length) return null;
+  let i=lowerBound(rows,t);
+  if(i>=rows.length) i=rows.length-1;
+  if(i>0 && Math.abs(rows[i-1].t-t)<=Math.abs(rows[i].t-t)) i--;
+  const a=rows[i], b=rows[Math.min(i+1,rows.length-1)];
+  const span=Math.max(1e-9,b.t-a.t);
+  const f=clamp((t-a.t)/span,0,1);
+  const o={t};
+  for(const k of ['speed','steer','accPedal','brake','latAcc','longAcc']) o[k]=lerpVal(a[k],b[k],f);
+  return o;
 }
 
 function curvAtDist(path,target){
@@ -1651,49 +1689,64 @@ function drawG(ctx,cx,cy,R,lat,lon,unit,lim){
   ctx.fillText(fmtVal(Math.hypot(lat,lon))+' '+unit,cx,cy-R-16);
 }
 
-function lightState(idx,sp){
-  const rows=data.rows;
-  const r=rows[idx];
-  const v=(r.speed===null||r.speed===undefined)?0:r.speed;
-  const pedalRaw=(r.accPedal===null||r.accPedal===undefined)?0:r.accPedal;
-  const brakeRaw=(r.brake===null||r.brake===undefined)?0:r.brake;
-  const pedal=pedalRaw<=1?pedalRaw*100:pedalRaw;
-  const brake=brakeRaw<=1?brakeRaw*100:brakeRaw;
-  if(v<1) return pedal>3?'green':'red';
-  if(brake>20) return 'amber';
-  let t0=r.t;
-  for(let i=idx;i>=sp.i0;i--){
-    const vi=rows[i].speed;
-    if(vi===null||vi===undefined) continue;
-    if(vi<1) return (t0-rows[i].t)<=5?'green':'off';
-    if(t0-rows[i].t>6) break;
+function relevantStop(stops,dNow,tNow){
+  let best=null;
+  for(const st of stops){
+    if(tNow>=st.t0-1 && tNow<=st.t1+8){ if(!best||st.t0<best.t0) best=st; }
   }
-  return 'off';
+  if(best) return best;
+  for(const st of stops){
+    if(st.d0>=dNow-2 && st.d0-dNow<110){ if(!best||st.d0<best.d0) best=st; }
+  }
+  return best;
 }
 
-function drawTrafficLight(ctx,cx,top,state){
-  const r=7, gap=5, w=r*2+10, h=r*6+gap*4;
-  const x=cx-w/2;
-  ctx.fillStyle='rgba(8,12,22,.88)';
-  roundRectPath(ctx,x,top,w,h,6); ctx.fill();
-  ctx.strokeStyle='rgba(120,150,200,.25)'; ctx.lineWidth=1; ctx.stroke();
+function drawRoadLight(ctx,px,groundY,scale,green){
+  const poleH=2.0*scale, boxW=Math.max(5,0.36*scale), boxH=boxW*2.6;
+  const topY=groundY-poleH-boxH;
+  if(boxH<4 || topY>groundY-2 || px<0 || px>1e5) return;
+  ctx.fillStyle='rgba(150,170,205,.6)';
+  ctx.fillRect(px-Math.max(1,scale*0.035),groundY-poleH,Math.max(2,scale*0.07),poleH);
+  ctx.fillStyle='rgba(10,15,26,.96)';
+  roundRectPath(ctx,px-boxW/2,topY,boxW,boxH,boxW*0.2); ctx.fill();
+  ctx.strokeStyle='rgba(150,170,205,.35)'; ctx.lineWidth=1; ctx.stroke();
+  const r=boxW*0.3;
   const lamps=[['red','#ff3b3b'],['amber','#ffb020'],['green','#3ddc84']];
   lamps.forEach(([k,col],i)=>{
-    const ly=top+gap+r+i*(r*2+gap);
-    if(state===k){
-      const gl=ctx.createRadialGradient(cx,ly,1,cx,ly,r*2.6);
-      gl.addColorStop(0,col);
-      gl.addColorStop(.45,rgba(col,.45));
-      gl.addColorStop(1,rgba(col,0));
-      ctx.beginPath(); ctx.arc(cx,ly,r*2.4,0,Math.PI*2); ctx.fillStyle=gl; ctx.fill();
-      ctx.beginPath(); ctx.arc(cx,ly,r,0,Math.PI*2); ctx.fillStyle=col; ctx.fill();
-      ctx.beginPath(); ctx.arc(cx-r*0.3,ly-r*0.3,r*0.32,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,.75)'; ctx.fill();
+    const cy=topY+boxH*(i+0.5)/3;
+    const on=(k==='green'&&green)||(k==='red'&&!green);
+    if(on){
+      const gl=ctx.createRadialGradient(px,cy,0.5,px,cy,r*3);
+      gl.addColorStop(0,col); gl.addColorStop(.4,rgba(col,.5)); gl.addColorStop(1,rgba(col,0));
+      ctx.beginPath(); ctx.arc(px,cy,r*2.8,0,Math.PI*2); ctx.fillStyle=gl; ctx.fill();
+      ctx.beginPath(); ctx.arc(px,cy,r,0,Math.PI*2); ctx.fillStyle=col; ctx.fill();
     } else {
-      ctx.beginPath(); ctx.arc(cx,ly,r,0,Math.PI*2);
-      ctx.fillStyle='rgba(255,255,255,.055)'; ctx.fill();
-      ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.lineWidth=1; ctx.stroke();
+      ctx.beginPath(); ctx.arc(px,cy,r,0,Math.PI*2);
+      ctx.fillStyle='rgba(255,255,255,.05)'; ctx.fill();
     }
   });
+}
+
+function drawGate(ctx,xl,xr,groundY,scale,kind){
+  const h=3.4*scale;
+  const postW=Math.max(2,0.16*scale);
+  const bh=Math.max(3,0.4*scale);
+  if(xr-xl<4 || h<6) return;
+  ctx.fillStyle=kind==='start'?'rgba(61,220,132,.85)':'rgba(160,180,215,.8)';
+  ctx.fillRect(xl-postW/2,groundY-h,postW,h);
+  ctx.fillRect(xr-postW/2,groundY-h,postW,h);
+  if(kind==='start'){
+    ctx.fillStyle='rgba(61,220,132,.9)';
+    ctx.fillRect(xl,groundY-h-bh,xr-xl,bh);
+    ctx.fillStyle='rgba(8,15,25,.85)';
+    ctx.fillRect(xl,groundY-h-bh*0.28,xr-xl,bh*0.28);
+  } else {
+    const n=14, w=(xr-xl)/n;
+    for(let i=0;i<n;i++){
+      ctx.fillStyle=i%2?'#e8eefc':'#111a2c';
+      ctx.fillRect(xl+i*w,groundY-h-bh,w,bh);
+    }
+  }
 }
 
 function drawCockpit(ctx,W,H,r,cache){
@@ -1802,6 +1855,43 @@ function drawCockpit(ctx,W,H,r,cache){
       ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke();
     }
   }
+
+  const segAt=zz=>{
+    for(let i=0;i<segs.length-1;i++){
+      if(segs[i+1].z>=zz){
+        const a=segs[i], b=segs[i+1];
+        const f=clamp((zz-a.z)/Math.max(1e-9,b.z-a.z),0,1);
+        return {x:a.x+(b.x-a.x)*f, scale:a.scale+(b.scale-a.scale)*f, y:a.y+(b.y-a.y)*f};
+      }
+    }
+    return segs[segs.length-1];
+  };
+
+  // 起点/终点门
+  const dEnd=path.length?path[path.length-1].d:0;
+  const gStart=15-dNow;
+  if(dNow<15 && gStart>3){
+    const g=segAt(gStart);
+    drawGate(ctx,cx+(g.x-laneShift-laneHalf-0.5)*g.scale,cx+(g.x-laneShift+laneHalf+0.5)*g.scale,g.y,g.scale,'start');
+  }
+  const gEnd=dEnd-dNow;
+  if(gEnd>3 && gEnd<140){
+    const g=segAt(gEnd);
+    drawGate(ctx,cx+(g.x-laneShift-laneHalf-0.5)*g.scale,cx+(g.x-laneShift+laneHalf+0.5)*g.scale,g.y,g.scale,'finish');
+  }
+
+  // 路口的红绿灯：停在灯前时红灯，踩油门起步时变绿
+  const stop=relevantStop(cache.stops||[],dNow,replay.t);
+  if(stop){
+    const zl=stop.d0+14-dNow;
+    if(zl>4 && zl<120){
+      const segL=segAt(zl);
+      const px=cx+(segL.x-laneShift+laneHalf+0.9)*segL.scale;
+      const green=(speed<1) ? pedal>3 : (replay.t>stop.t0 && replay.t<=stop.t1+8);
+      replay.light=green?'green':(speed<1?'red':'off');
+      drawRoadLight(ctx,px,segL.y,segL.scale,green);
+    } else replay.light='off';
+  } else replay.light='off';
   ctx.restore();
 
   // 暗角
@@ -1822,14 +1912,12 @@ function drawCockpit(ctx,W,H,r,cache){
   ctx.quadraticCurveTo(W*0.5,dashTop-30,W,dashTop+18);
   ctx.strokeStyle='rgba(120,150,200,.16)'; ctx.lineWidth=1; ctx.stroke();
 
-  // 车速
-  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
-  ctx.fillStyle='#e8eefc'; ctx.font='700 40px -apple-system,BlinkMacSystemFont,sans-serif';
-  const spdTxt=String(Math.round(speed));
-  ctx.fillText(spdTxt,24,H-52);
-  const spdW=ctx.measureText(spdTxt).width;
+  // 车速（正上方）
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle='#e8eefc'; ctx.font='700 44px -apple-system,BlinkMacSystemFont,sans-serif';
+  ctx.fillText(String(Math.round(speed)),W/2,34);
   ctx.font=CHART_FONT; ctx.fillStyle='#8b9bc4';
-  ctx.fillText('km/h',24+spdW+6,H-52);
+  ctx.fillText('km/h',W/2,62);
 
   // 踏板百分比
   const pw=Math.min(160,W*0.15);
@@ -1845,11 +1933,6 @@ function drawCockpit(ctx,W,H,r,cache){
   if(replay.gTrail.length>26) replay.gTrail.shift();
   const lim=Math.max(0.2,Math.ceil(cache.gmax*10)/10);
   drawG(ctx,W-84,H-66,Math.min(44,W*0.06),lat,lon,gUnit,lim);
-
-  // 红绿灯：刹车黄、停稳红、起步绿
-  const light=lightState(clamp(nearestIndex(replay.t),replaySpan().i0,replaySpan().i1),replaySpan());
-  replay.light=light;
-  drawTrafficLight(ctx,W-42,22,light);
 }
 
 function drawReplayProfile(){
@@ -1910,7 +1993,7 @@ function drawReplayProfile(){
   const px=X(replay.t);
   ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=1;
   ctx.beginPath(); ctx.moveTo(px,padT); ctx.lineTo(px,padT+h); ctx.stroke();
-  const row=data.rows[clamp(nearestIndex(replay.t),sp.i0,sp.i1)];
+  const row=sampleRow(replay.t);
   const vNow=(row&&row.speed!==null&&row.speed!==undefined)?row.speed:0;
   ctx.beginPath(); ctx.arc(px,Y(vNow),3,0,Math.PI*2);
   ctx.fillStyle='#fff'; ctx.fill();
@@ -1943,8 +2026,8 @@ function drawReplay(){
     ctx.fillText(tr('replayEmpty'),W/2,H/2);
     return;
   }
-  const idx=clamp(nearestIndex(replay.t),sp.i0,sp.i1);
-  const r=data.rows[idx];
+  const r=sampleRow(replay.t);
+  if(!r) return;
   drawCockpit(ctx,W,H,r,replayTrace(sp));
   drawReplayProfile();
 }
@@ -3504,6 +3587,7 @@ window.__xpeng={
   },
   stats:computeStats,
   scores:insightScores,
+  sample:sampleRow,
   replay,
   csv:buildCSV,
   setRange
