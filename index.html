@@ -102,6 +102,31 @@
   .qgroup{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .qgroup .glabel{font-size:10px;color:#5f6f96;margin-right:2px}
   .page-note{margin-bottom:14px;font-size:12px;color:#b9c8ea;line-height:1.65;border-left:3px solid var(--accent)}
+  .dlbtn{
+    margin-left:auto;border:1px solid var(--line);background:#0e1730;color:#b9c8ea;
+    font-size:11px;line-height:1;padding:5px 8px;border-radius:8px;cursor:pointer;
+  }
+  .dlbtn:hover{border-color:#4061a2;color:#fff}
+  .legend + .dlbtn{margin-left:8px}
+  .replay-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
+  .replay-tools select{max-width:320px}
+  .replay-stage{position:relative;height:300px;margin-top:6px}
+  .replay-stage canvas{width:100%;height:100%;display:block}
+  .replay-scrub{margin-top:8px}
+  .replay-scrub input{width:100%;accent-color:var(--accent)}
+  .replay-stats{color:#8b9bc4;font-size:11px;margin-top:5px;display:flex;gap:14px;flex-wrap:wrap}
+  .replay-clock{font-size:11px;color:#b9c8ea;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .batt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px}
+  .batt-stat{background:rgba(9,15,30,.45);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .batt-stat .k{color:var(--muted);font-size:11px}
+  .batt-stat .v{font-size:20px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums}
+  .batt-stat .v small{font-size:11px;color:var(--muted);font-weight:400;margin-left:2px}
+  .batt-stat .s{font-size:10px;color:#6f7fa8;margin-top:2px}
+  .table-wrap{overflow-x:auto}
+  .batt-table{width:100%;border-collapse:collapse;font-size:11.5px}
+  .batt-table th{color:var(--muted);text-align:left;font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .batt-table td{padding:6px 8px;border-bottom:1px solid rgba(36,50,86,.5);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .batt-table tr:hover td{background:rgba(94,168,255,.06)}
   .overview-wrap{position:relative;height:66px;width:100%;cursor:crosshair;user-select:none;touch-action:none}
   #overview{position:absolute;inset:0;width:100%;height:100%;display:block}
   .hintline{color:#5f6f96;font-size:10px;margin-top:4px}
@@ -182,6 +207,7 @@
       <option value="fr">Français</option>
       <option value="zh">中文</option>
     </select>
+    <button class="btn" id="exportBtn" type="button" data-i18n="exportCSV">导出 CSV</button>
     <button class="btn" id="openBtn" type="button" data-i18n="importData">导入新数据</button>
   </div>
 </header>
@@ -241,6 +267,7 @@
       <button data-tab="drive" type="button" data-i18n="tabDrive">驾驶</button>
       <button data-tab="energy" type="button" data-i18n="tabEnergy">能量</button>
       <button data-tab="body" type="button" data-i18n="tabBody">车身</button>
+      <button data-tab="insight" type="button" data-i18n="tabInsight">洞察</button>
     </nav>
 
     <section id="kpis" class="kpis"></section>
@@ -249,6 +276,7 @@
     <section id="page-drive" class="page"></section>
     <section id="page-energy" class="page"></section>
     <section id="page-body" class="page"></section>
+    <section id="page-insight" class="page"></section>
   </div>
 </div>
 
@@ -276,7 +304,7 @@ const C = {
 const FILES = { operation:[], energy:[], status:[] };
 
 const data = {
-  rows:[], min:0, max:0, gap:180, vins:new Set(), models:new Set(), sessions:[], fileInfo:{}
+  rows:[], min:0, max:0, gap:180, vins:new Set(), models:new Set(), sessions:[], driveSessions:[], chargeSessions:[], fileInfo:{}
 };
 
 const state = {
@@ -327,7 +355,22 @@ const I18N = {
     toastUnrecognized:'无法识别：{name}', toastNoUsable:'没有识别出可用的数据文件',
     toastMissing:'缺少驾驶操作 / 三电能量文件', toastLoaded:'已载入 {n} 个文件',
     toastParse:'解析失败：{msg}', langName:'语言',
-    typeOperation:'驾驶操作', typeEnergy:'三电能量', typeStatus:'车身状态'
+    typeOperation:'驾驶操作', typeEnergy:'三电能量', typeStatus:'车身状态',
+    tabInsight:'洞察', tFingerprint:'驾驶指纹', tGg:'g-g 图（加速度）', tChargeCurve:'充电曲线',
+    tEff:'能耗随车速', tHeat:'用车热力图', tSpread:'电芯温差', tBattHealth:'电池健康', sSpread:'温差',
+    rSmooth:'平顺', rAccel:'加速', rBrake:'制动', rCorner:'过弯', rSpeed:'车速', rEco:'能效',
+    ggNote:'横轴横向 · 纵轴纵向', chargeNote:'按 SOC 分箱的平均充电功率', effNote:'每 10 km/h 的平均能耗',
+    heatNote:'按星期 × 小时统计行驶时间',
+    battCapacity:'估算可用容量', battCapacitySub:'按充电区间 ΔkWh / ΔSOC 估算',
+    battLoss:'充电损耗', battLossSub:'充电桩输入 vs 电池接收',
+    battTempSpread:'最大电芯温差', battTempSpreadSub:'区间内最高温度 − 最低温度',
+    battSessions:'充电会话', colStart:'开始', colDur:'时长', colSoc:'SOC', colKWh:'充入',
+    colMaxKW:'峰值功率', colCap:'容量估算', battNoSessions:'当前区间没有充电记录',
+    battEstimateNote:'容量是粗略估算，受温度、充电损耗和 SOC 显示精度影响。',
+    tReplay:'行程回放', replaySession:'选择行程', replayPlay:'播放', replayPause:'暂停',
+    replaySpeed:'倍速', replayEmpty:'当前没有可回放的行驶记录',
+    replayStats:'里程 {d} · 行驶 {m} · 最高 {v} km/h', replayTime:'时间',
+    exportCSV:'导出 CSV', exportPNG:'导出图片', exportDone:'已导出', noData:'暂无数据'
   },
   en:{
     appTitle:'XPENG Driving Dashboard', metaWaiting:'Waiting for data…', importData:'Import data',
@@ -370,7 +413,22 @@ const I18N = {
     toastUnrecognized:'Could not recognize: {name}', toastNoUsable:'No usable data files recognized',
     toastMissing:'Missing driving / energy files', toastLoaded:'Loaded {n} files',
     toastParse:'Parse failed: {msg}', langName:'Language',
-    typeOperation:'Driving', typeEnergy:'Energy', typeStatus:'Body status'
+    typeOperation:'Driving', typeEnergy:'Energy', typeStatus:'Body status',
+    tabInsight:'Insights', tFingerprint:'Driving fingerprint', tGg:'g-g diagram (acceleration)', tChargeCurve:'Charging curve',
+    tEff:'Consumption by speed', tHeat:'Usage heatmap', tSpread:'Cell temperature spread', tBattHealth:'Battery health', sSpread:'Spread',
+    rSmooth:'Smoothness', rAccel:'Acceleration', rBrake:'Braking', rCorner:'Cornering', rSpeed:'Speed', rEco:'Efficiency',
+    ggNote:'X: lateral · Y: longitudinal', chargeNote:'Average charging power per SOC bin', effNote:'Average consumption per 10 km/h',
+    heatNote:'Driving time by weekday × hour',
+    battCapacity:'Estimated usable capacity', battCapacitySub:'From ΔkWh / ΔSOC during charging',
+    battLoss:'Charging losses', battLossSub:'Charger input vs battery received',
+    battTempSpread:'Max cell temperature spread', battTempSpreadSub:'Max − min temperature in range',
+    battSessions:'Charging sessions', colStart:'Start', colDur:'Duration', colSoc:'SOC', colKWh:'Charged',
+    colMaxKW:'Peak power', colCap:'Capacity est.', battNoSessions:'No charging records in this range',
+    battEstimateNote:'Capacity is a rough estimate affected by temperature, charging losses and SOC display precision.',
+    tReplay:'Trip replay', replaySession:'Choose a trip', replayPlay:'Play', replayPause:'Pause',
+    replaySpeed:'Speed', replayEmpty:'No driving session to replay',
+    replayStats:'{d} · {m} driving · max {v} km/h', replayTime:'Time',
+    exportCSV:'Export CSV', exportPNG:'Export image', exportDone:'Exported', noData:'No data'
   },
   fr:{
     appTitle:'Tableau de bord XPENG', metaWaiting:'En attente de données…', importData:'Importer des données',
@@ -413,7 +471,22 @@ const I18N = {
     toastUnrecognized:'Fichier non reconnu : {name}', toastNoUsable:"Aucun fichier de données utilisable n'a été reconnu",
     toastMissing:'Fichiers conduite / énergie manquants', toastLoaded:'{n} fichiers chargés',
     toastParse:"Échec de l'analyse : {msg}", langName:'Langue',
-    typeOperation:'Conduite', typeEnergy:'Énergie', typeStatus:'Carrosserie'
+    typeOperation:'Conduite', typeEnergy:'Énergie', typeStatus:'Carrosserie',
+    tabInsight:'Analyses', tFingerprint:'Empreinte de conduite', tGg:'Diagramme g-g (accélération)', tChargeCurve:'Courbe de charge',
+    tEff:'Consommation selon la vitesse', tHeat:'Carte d\'utilisation', tSpread:'Écart de température des cellules', tBattHealth:'Santé de la batterie', sSpread:'Écart',
+    rSmooth:'Douceur', rAccel:'Accélération', rBrake:'Freinage', rCorner:'Virage', rSpeed:'Vitesse', rEco:'Efficacité',
+    ggNote:'X : latéral · Y : longitudinal', chargeNote:'Puissance de charge moyenne par palier de SOC', effNote:'Consommation moyenne par 10 km/h',
+    heatNote:'Temps de conduite par jour de la semaine × heure',
+    battCapacity:'Capacité utile estimée', battCapacitySub:'D\'après ΔkWh / ΔSOC pendant la charge',
+    battLoss:'Pertes de charge', battLossSub:'Entrée borne vs reçu batterie',
+    battTempSpread:'Écart max de température', battTempSpreadSub:'Température max − min sur la période',
+    battSessions:'Sessions de charge', colStart:'Début', colDur:'Durée', colSoc:'SOC', colKWh:'Chargé',
+    colMaxKW:'Puissance max', colCap:'Capacité est.', battNoSessions:'Aucune charge sur cette période',
+    battEstimateNote:'La capacité est une estimation approximative, sensible à la température, aux pertes et à la précision du SOC.',
+    tReplay:'Relecture de trajet', replaySession:'Choisir un trajet', replayPlay:'Lecture', replayPause:'Pause',
+    replaySpeed:'Vitesse', replayEmpty:'Aucune session de conduite à relire',
+    replayStats:'{d} · {m} de conduite · max {v} km/h', replayTime:'Temps',
+    exportCSV:'Exporter CSV', exportPNG:'Exporter l\'image', exportDone:'Exporté', noData:'Aucune donnée'
   },
 };
 
@@ -443,7 +516,7 @@ function rebuildCharts(){
   const hidden=[];
   for(const [id,ch] of state.charts) for(const k of ch.hidden) hidden.push(id+'|'+k);
   state.charts.clear(); state.built=false;
-  for(const p of ['dash','drive','energy','body']){
+  for(const p of ['dash','drive','energy','body','insight']){
     const el=document.getElementById('page-'+p); if(el) el.innerHTML='';
   }
   buildCharts();
@@ -490,6 +563,10 @@ function fmtSession(t){
   const d=new Date(t*1000);
   const day=d.toLocaleDateString(LOCALE[lang],{month:'2-digit',day:'2-digit'});
   return day+' '+pad2(d.getHours())+':'+pad2(d.getMinutes());
+}
+function fmtClock(t){
+  const d=new Date(t*1000);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 function fmtDay(t){
   const d = new Date(t*1000);
@@ -865,6 +942,8 @@ function buildData(){
         if(p>=-400 && p<=400) r.power=p;
       }
     }
+    r.tSpread=(r.tMax!==null && r.tMax!==undefined && r.tMin!==null && r.tMin!==undefined)
+      ? Math.max(0, r.tMax-r.tMin) : null;
   }
   data.fileInfo={};
   for(const k of TYPES){
@@ -879,6 +958,74 @@ function buildData(){
     if(!sess || r.t-prevT>data.gap){ sess={a:r.t,b:r.t}; data.sessions.push(sess); }
     sess.b=r.t; prevT=r.t;
   }
+  data.driveSessions=[]; data.chargeSessions=[];
+  // 驾驶会话：连续记录段里有行驶的部分
+  let segStart=0;
+  for(let i=1;i<=rows.length;i++){
+    if(i===rows.length || rows[i].t-rows[i-1].t>data.gap){
+      let fi=-1, li=-1;
+      for(let k=segStart;k<i;k++){
+        const v=rows[k].speed;
+        if(v!==null && v!==undefined && v>=1){ if(fi<0) fi=k; li=k; }
+      }
+      if(fi>=0 && li>fi) data.driveSessions.push(metricRange(rows,fi,li));
+      segStart=i;
+    }
+  }
+  // 充电会话：允许充电中途短暂“打盹”
+  let cStart=-1, cLast=-1;
+  const chgTol=Math.max(data.gap,900);
+  const flushCharge=()=>{
+    if(cStart>=0 && cLast>cStart) data.chargeSessions.push(metricRange(rows,cStart,cLast));
+    cStart=-1; cLast=-1;
+  };
+  for(let i=0;i<rows.length;i++){
+    const v=rows[i].chrgPwr;
+    if(v===null || v===undefined || v<=0.5) continue;
+    if(cStart<0) cStart=i;
+    else if(rows[i].t-rows[cLast].t>chgTol) flushCharge(), cStart=i;
+    cLast=i;
+  }
+  flushCharge();
+}
+
+function metricRange(rows,i0,i1){
+  let distM=0,movingS=0,maxSpeed=0,netKWh=0,disKWh=0,regKWh=0,chgKWh=0,chgInKWh=0,battInKWh=0,maxKW=0;
+  let socA=null,socB=null;
+  for(let i=i0;i<=i1;i++){
+    const r=rows[i];
+    if(r.soc!==null && r.soc!==undefined){ if(socA===null) socA=r.soc; socB=r.soc; }
+    if(i===i0) continue;
+    const p=rows[i-1];
+    const dt=r.t-p.t;
+    if(dt<=0 || dt>(data.gap||GAP)) continue;
+    const v0=p.speed, v1=r.speed;
+    const vv=(v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined)?(v0+v1)/2
+           :(v0!==null&&v0!==undefined)?v0
+           :(v1!==null&&v1!==undefined)?v1:null;
+    if(vv!==null){
+      distM+=vv/3.6*dt;
+      if(vv>=1) movingS+=dt;
+      if(vv>maxSpeed) maxSpeed=vv;
+    }
+    const pw=(p.power!==null&&p.power!==undefined&&r.power!==null&&r.power!==undefined)?(p.power+r.power)/2
+           :(p.power!==null&&p.power!==undefined)?p.power
+           :(r.power!==null&&r.power!==undefined)?r.power:null;
+    if(pw!==null){
+      netKWh+=pw*dt/3600;
+      if(pw>0) disKWh+=pw*dt/3600; else regKWh+=-pw*dt/3600;
+    }
+    const cw=(p.chrgPwr!==null&&p.chrgPwr!==undefined&&r.chrgPwr!==null&&r.chrgPwr!==undefined)?(p.chrgPwr+r.chrgPwr)/2
+           :(p.chrgPwr!==null&&p.chrgPwr!==undefined)?p.chrgPwr
+           :(r.chrgPwr!==null&&r.chrgPwr!==undefined)?r.chrgPwr:null;
+    if(cw!==null && cw>0.5){
+      chgInKWh+=cw*dt/3600;
+      if(cw>maxKW) maxKW=cw;
+      if(pw!==null && pw<0){ battInKWh+=-pw*dt/3600; chgKWh+=-pw*dt/3600; }
+      else chgKWh+=cw*dt/3600;
+    }
+  }
+  return {a:rows[i0].t,b:rows[i1].t,i0,i1,distM,movingS,maxSpeed,netKWh,disKWh,regKWh,chgKWh,chgInKWh,battInKWh,maxKW,socA,socB};
 }
 
 /* ================= 时间刻度 ================= */
@@ -984,6 +1131,17 @@ function chartSpecs(){
         {key:'tpFR',label:tr('lTpFR'),color:C.tpFR},
         {key:'tpRL',label:tr('lTpRL'),color:C.tpRL},
         {key:'tpRR',label:tr('lTpRR'),color:C.tpRR}]}
+    ],
+    insight:[
+      {id:'i-radar', type:'radar', title:tr('tFingerprint'), h:280},
+      {id:'i-gg', type:'gg', title:tr('tGg'), h:240},
+      {id:'i-charge', type:'charge', title:tr('tChargeCurve'), unit:'kW', h:240},
+      {id:'i-eff', type:'eff', title:tr('tEff'), unit:'Wh/km', h:240},
+      {id:'i-heat', type:'heatmap', title:tr('tHeat'), h:235},
+      {id:'i-spread', title:tr('tSpread'), unit:'°C', h:200, series:[
+        {key:'tSpread',label:tr('sSpread'),color:'#ffd166'},
+        {key:'tMax',label:tr('sTMax'),color:C.tMax},
+        {key:'tMin',label:tr('sTMin'),color:C.tMin}]}
     ]
   };
 }
@@ -1009,7 +1167,7 @@ function makeCard(spec){
 
   const ch={spec,card,base,overlay,empty,hidden:new Set(),geo:null};
 
-  const items = spec.type==='bands' ? spec.lanes : (spec.type==='bar'? [] : spec.series);
+  const items = spec.type==='bands' ? spec.lanes : (Array.isArray(spec.series)? spec.series : []);
   if(items.length){
     const legend=document.createElement('div'); legend.className='legend';
     for(const s of items){
@@ -1029,11 +1187,428 @@ function makeCard(spec){
     title.appendChild(note);
   }
 
+  const dl=document.createElement('button');
+  dl.type='button'; dl.className='dlbtn'; dl.title=tr('exportPNG'); dl.setAttribute('aria-label',tr('exportPNG'));
+  dl.textContent='⬇ PNG';
+  dl.addEventListener('click',()=>exportChartPNG(ch));
+  head.appendChild(dl);
+
   overlay.addEventListener('pointermove',e=>onHover(ch,e));
   overlay.addEventListener('pointerleave',()=>clearOverlay(ch));
 
   state.charts.set(spec.id,ch);
   return card;
+}
+
+function downloadURL(url,name){
+  const a=document.createElement('a');
+  a.href=url; a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function exportChartPNG(ch){
+  const src=ch.base;
+  if(!src.width || !src.height) return;
+  const dpr=(ch.geo&&ch.geo.dpr)||Math.min(2,window.devicePixelRatio||1);
+  const headH=Math.round(30*dpr);
+  const out=document.createElement('canvas');
+  out.width=src.width; out.height=src.height+headH;
+  const c=out.getContext('2d');
+  c.fillStyle='#0b1020'; c.fillRect(0,0,out.width,out.height);
+  c.fillStyle='#e8eefc';
+  c.font=`${Math.round(12*dpr)}px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif`;
+  c.textBaseline='middle';
+  c.fillText(ch.spec.title,12*dpr,headH/2);
+  c.drawImage(src,0,headH);
+  downloadURL(out.toDataURL('image/png'),'xpeng-'+ch.spec.id+'.png');
+  toast(tr('exportDone'));
+}
+
+function csvEscape(v){
+  const str=String(v===null||v===undefined?'':v);
+  return /[",\n\r]/.test(str) ? '"'+str.replace(/"/g,'""')+'"' : str;
+}
+
+function buildCSV(){
+  const [t0,t1]=state.range;
+  const st=computeStats();
+  const distKm=st.distM/1000;
+  const L=[];
+  const push=(...a)=>L.push(a.map(csvEscape).join(','));
+  push('XPENG dashboard export');
+  push('range_start',fmtFull(t0));
+  push('range_end',fmtFull(t1));
+  push('vin',[...data.vins].join(' '));
+  push('model',[...data.models].join(' '));
+  push('');
+  push('metric','value','unit');
+  push('distance',distKm.toFixed(2),'km');
+  push('moving_time',Math.round(st.movingS),'s');
+  push('span',Math.round(st.spanS),'s');
+  push('data_coverage',Math.round(st.dataS),'s');
+  push('avg_speed',st.movingS>0?(distKm/(st.movingS/3600)).toFixed(2):'','km/h');
+  push('max_speed',st.maxSpeed.toFixed(1),'km/h');
+  push('discharge',st.disKWh.toFixed(3),'kWh');
+  push('regen',st.regKWh.toFixed(3),'kWh');
+  push('net_energy',(st.disKWh-st.regKWh).toFixed(3),'kWh');
+  push('charged',st.chgKWh.toFixed(3),'kWh');
+  push('charge_time',Math.round(st.chgS),'s');
+  push('soc_start',st.socStart===null?'':st.socStart,'%');
+  push('soc_end',st.socEnd===null?'':st.socEnd,'%');
+  push('range_start',st.rangeStart===null?'':st.rangeStart,'km');
+  push('range_end',st.rangeEnd===null?'':st.rangeEnd,'km');
+  push('battery_temp_max',isFinite(st.battTMax)?st.battTMax:'','C');
+  push('battery_temp_min',isFinite(st.battTMin)?st.battTMin:'','C');
+  push('');
+  push('drive_sessions');
+  push('start','end','duration_s','distance_km','moving_s','max_speed_kmh','net_kwh','regen_kwh','soc_start','soc_end');
+  for(const se of sessionsIn(data.driveSessions)){
+    push(fmtFull(se.a),fmtFull(se.b),Math.round(se.b-se.a),(se.distM/1000).toFixed(2),Math.round(se.movingS),
+      se.maxSpeed.toFixed(1),se.netKWh.toFixed(3),se.regKWh.toFixed(3),
+      se.socA===null?'':se.socA,se.socB===null?'':se.socB);
+  }
+  push('');
+  push('charge_sessions');
+  push('start','end','duration_s','soc_start','soc_end','battery_in_kwh','charger_in_kwh','max_kw','capacity_est_kwh');
+  for(const se of sessionsIn(data.chargeSessions)){
+    const dSoc=(se.socA!==null&&se.socB!==null)?se.socB-se.socA:null;
+    const cap=(dSoc!==null&&dSoc>=5&&se.battInKWh>0.5)?(se.battInKWh/(dSoc/100)).toFixed(1):'';
+    push(fmtFull(se.a),fmtFull(se.b),Math.round(se.b-se.a),
+      se.socA===null?'':se.socA,se.socB===null?'':se.socB,
+      se.battInKWh.toFixed(3),se.chgInKWh.toFixed(3),se.maxKW.toFixed(2),cap);
+  }
+  return '\ufeff'+L.join('\n');
+}
+
+function exportCSV(){
+  if(!data.rows.length){ toast(tr('noData')); return; }
+  const blob=new Blob([buildCSV()],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  downloadURL(url,'xpeng-export-'+fmtDay(state.range[0])+'.csv');
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+  toast(tr('exportDone'));
+}
+
+function makeBatteryCard(){
+  const card=document.createElement('div');
+  card.className='card wide'; card.id='battCard';
+  const head=document.createElement('div'); head.className='card-head';
+  const title=document.createElement('div'); title.className='card-title'; title.textContent=tr('tBattHealth');
+  head.appendChild(title); card.appendChild(head);
+  const body=document.createElement('div'); body.id='battBody'; card.appendChild(body);
+  return card;
+}
+
+function medianOf(a){
+  if(!a.length) return null;
+  const b=a.slice().sort((x,y)=>x-y);
+  return b[b.length>>1];
+}
+
+function renderBatteryCard(){
+  const el=document.getElementById('battBody');
+  if(!el) return;
+  const sessions=sessionsIn(data.chargeSessions).slice().sort((a,b)=>a.a-b.a);
+  const caps=[], losses=[];
+  for(const se of sessions){
+    const dSoc=(se.socA!==null&&se.socA!==undefined&&se.socB!==null&&se.socB!==undefined)?se.socB-se.socA:null;
+    if(dSoc!==null && dSoc>=5 && se.battInKWh>0.5){
+      const cap=se.battInKWh/(dSoc/100);
+      if(cap>10 && cap<250) caps.push(cap);
+    }
+    if(se.chgInKWh>0.5 && se.battInKWh>0.5) losses.push(1-se.battInKWh/se.chgInKWh);
+  }
+  const cap=medianOf(caps), loss=medianOf(losses);
+  const {i0,i1}=rangeIdx();
+  let spreadMax=-Infinity;
+  for(let i=i0;i<i1;i++){
+    const v=data.rows[i].tSpread;
+    if(v!==null && v!==undefined && v>spreadMax) spreadMax=v;
+  }
+  if(!isFinite(spreadMax)) spreadMax=null;
+
+  let html='<div class="batt-grid">';
+  html+=`<div class="batt-stat"><div class="k">${tr('battCapacity')}</div><div class="v">${cap===null?'—':fmtVal(cap)}<small>kWh</small></div><div class="s">${tr('battCapacitySub')}</div></div>`;
+  html+=`<div class="batt-stat"><div class="k">${tr('battLoss')}</div><div class="v">${loss===null?'—':fmtVal(loss*100)}<small>%</small></div><div class="s">${tr('battLossSub')}</div></div>`;
+  html+=`<div class="batt-stat"><div class="k">${tr('battTempSpread')}</div><div class="v">${spreadMax===null?'—':fmtVal(spreadMax)}<small>°C</small></div><div class="s">${tr('battTempSpreadSub')}</div></div>`;
+  html+='</div>';
+
+  if(!sessions.length){
+    html+=`<div class="hint">${tr('battNoSessions')}</div>`;
+  } else {
+    html+=`<div class="table-wrap"><table class="batt-table"><thead><tr>
+      <th>${tr('colStart')}</th><th>${tr('colDur')}</th><th>${tr('colSoc')}</th>
+      <th>${tr('colKWh')}</th><th>${tr('colMaxKW')}</th><th>${tr('colCap')}</th>
+    </tr></thead><tbody>`;
+    for(const se of sessions){
+      const dSoc=(se.socA!==null&&se.socA!==undefined&&se.socB!==null&&se.socB!==undefined)?se.socB-se.socA:null;
+      const c=(dSoc!==null && dSoc>=5 && se.battInKWh>0.5) ? se.battInKWh/(dSoc/100) : null;
+      const socTxt=(se.socA!==null&&se.socB!==null)?`${fmtVal(se.socA)}% → ${fmtVal(se.socB)}%`:'—';
+      html+=`<tr><td>${fmtSession(se.a)}</td><td>${fmtDur(se.b-se.a)}</td><td>${socTxt}</td>
+        <td>${fmtVal(se.battInKWh)} kWh</td><td>${fmtVal(se.maxKW)} kW</td><td>${c===null?'—':fmtVal(c)+' kWh'}</td></tr>`;
+    }
+    html+='</tbody></table></div>';
+  }
+  html+=`<div class="hint" style="margin-top:8px">${tr('battEstimateNote')}</div>`;
+  el.innerHTML=html;
+}
+
+const replay={idx:0, t:0, playing:false, speed:10, raf:null, span:null, canvas:null};
+let replayCache={key:null,pts:null,vmax:100,gmax:0.5};
+
+function makeReplayCard(){
+  const card=document.createElement('div');
+  card.className='card wide'; card.id='replayCard';
+  card.innerHTML=`
+    <div class="card-head">
+      <div class="card-title">${tr('tReplay')}</div>
+      <div class="replay-tools">
+        <select id="replaySel" class="langsel"></select>
+        <button class="btn" id="replayPlay" type="button">▶</button>
+        <select id="replaySpeed" class="langsel">
+          ${[1,2,5,10,20,50].map(v=>`<option value="${v}"${v===replay.speed?' selected':''}>${v}×</option>`).join('')}
+        </select>
+        <span id="replayClock" class="replay-clock"></span>
+      </div>
+    </div>
+    <div class="replay-stage"><canvas id="replayCanvas"></canvas></div>
+    <div class="replay-scrub"><input type="range" id="replaySeek" min="0" max="1000" value="0" /></div>
+    <div id="replayStats" class="replay-stats"></div>
+  `;
+  return card;
+}
+
+function replayList(){ return data.driveSessions||[]; }
+function replaySpan(){
+  const list=replayList();
+  if(!list.length) return null;
+  replay.idx=clamp(replay.idx,0,list.length-1);
+  return list[replay.idx];
+}
+
+function setupReplay(){
+  const sel=document.getElementById('replaySel');
+  if(!sel) return;
+  if(sel.dataset.bound==='1'){ updateReplayUI(); return; }
+  sel.dataset.bound='1';
+  const list=replayList();
+  sel.innerHTML=list.map((s,i)=>`<option value="${i}"${i===replay.idx?' selected':''}>${fmtSession(s.a)} · ${fmtDur(s.b-s.a)} · ${fmtVal(s.distM/1000)} km</option>`).join('');
+  const span=replaySpan();
+  if(span && replay.span!==span.a){ replay.t=span.a; replay.playing=false; replay.span=span.a; }
+  replay.canvas=document.getElementById('replayCanvas');
+
+  sel.addEventListener('change',e=>{
+    pauseReplay();
+    replay.idx=Number(e.target.value);
+    const sp=replaySpan();
+    replay.t=sp?sp.a:0; replay.span=sp?sp.a:null;
+    drawReplay(); updateReplayUI();
+  });
+  document.getElementById('replayPlay').addEventListener('click',()=>{
+    if(replay.playing) pauseReplay();
+    else{
+      const sp=replaySpan(); if(!sp) return;
+      if(replay.t>=sp.b-0.01) replay.t=sp.a;
+      replayLastTs=0;
+      replay.playing=true;
+      requestAnimationFrame(replayTick);
+    }
+    updateReplayUI();
+  });
+  document.getElementById('replaySpeed').addEventListener('change',e=>{ replay.speed=Number(e.target.value); });
+  document.getElementById('replaySeek').addEventListener('input',e=>{
+    const sp=replaySpan(); if(!sp) return;
+    replay.t=sp.a+(Number(e.target.value)/1000)*(sp.b-sp.a);
+    drawReplay(); updateReplayUI();
+  });
+  drawReplay(); updateReplayUI();
+}
+
+let replayLastTs=0;
+function replayTick(ts){
+  if(!replay.playing) return;
+  const canvas=document.getElementById('replayCanvas');
+  if(!canvas || canvas!==replay.canvas || !canvas.isConnected){ replay.playing=false; replayLastTs=0; return; }
+  if(state.tab!=='insight'){ replay.playing=false; replayLastTs=0; updateReplayUI(); return; }
+  if(!replayLastTs) replayLastTs=ts;
+  const dt=(ts-replayLastTs)/1000; replayLastTs=ts;
+  const sp=replaySpan(); if(!sp){ replay.playing=false; return; }
+  replay.t+=dt*replay.speed;
+  if(replay.t>=sp.b){ replay.t=sp.b; replay.playing=false; }
+  drawReplay(); updateReplayUI();
+  if(replay.playing) replay.raf=requestAnimationFrame(replayTick);
+  else replayLastTs=0;
+}
+function pauseReplay(){
+  replay.playing=false;
+  replayLastTs=0;
+  if(replay.raf) cancelAnimationFrame(replay.raf);
+  replay.raf=null;
+  updateReplayUI();
+}
+function updateReplayUI(){
+  const btn=document.getElementById('replayPlay');
+  const clock=document.getElementById('replayClock');
+  const seek=document.getElementById('replaySeek');
+  const stats=document.getElementById('replayStats');
+  const sp=replaySpan();
+  if(btn) btn.textContent=replay.playing?'⏸':'▶';
+  if(!sp){ if(clock) clock.textContent=''; if(stats) stats.textContent=tr('replayEmpty'); return; }
+  if(clock) clock.textContent=`${fmtClock(replay.t)} · ${fmtDur(Math.max(0,replay.t-sp.a))} / ${fmtDur(sp.b-sp.a)}`;
+  if(seek) seek.value=String(Math.round(clamp((replay.t-sp.a)/Math.max(1,sp.b-sp.a),0,1)*1000));
+  if(stats){
+    stats.innerHTML=`<span>${tr('replayStats',{d:fmtVal(sp.distM/1000)+' km',m:fmtDur(sp.movingS),v:fmtVal(sp.maxSpeed)})}</span>
+      <span>${tr('kRegen')}: ${fmtVal(sp.regKWh)} kWh</span>
+      <span>${tr('kNetEnergy')}: ${fmtVal(sp.netKWh)} kWh</span>`;
+  }
+}
+
+function replayTrace(sp){
+  if(replayCache.key===sp.a) return replayCache;
+  const rows=data.rows;
+  const n=sp.i1-sp.i0+1;
+  const stride=Math.max(1,Math.floor(n/700));
+  const pts=[]; let gmax=0;
+  for(let i=sp.i0;i<=sp.i1;i+=stride){
+    const r=rows[i];
+    const v=(r.speed===null||r.speed===undefined)?0:r.speed;
+    pts.push([r.t,v]);
+    if(r.latAcc!==null&&r.latAcc!==undefined) gmax=Math.max(gmax,Math.abs(r.latAcc));
+    if(r.longAcc!==null&&r.longAcc!==undefined) gmax=Math.max(gmax,Math.abs(r.longAcc));
+  }
+  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax};
+  return replayCache;
+}
+
+function drawReplay(){
+  const canvas=document.getElementById('replayCanvas');
+  if(!canvas) return;
+  const wrap=canvas.parentElement;
+  const W=wrap.clientWidth, H=wrap.clientHeight;
+  if(W<40 || H<40) return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  canvas.width=Math.round(W*dpr); canvas.height=Math.round(H*dpr);
+  canvas.style.width=W+'px'; canvas.style.height=H+'px';
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+
+  const sp=replaySpan();
+  ctx.fillStyle='rgba(9,15,30,.35)'; ctx.fillRect(0,0,W,H);
+  if(!sp){
+    ctx.fillStyle='#6f7fa8'; ctx.font='12px -apple-system,sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(tr('replayEmpty'),W/2,H/2);
+    return;
+  }
+  const cache=replayTrace(sp);
+  const idx=clamp(nearestIndex(replay.t),sp.i0,sp.i1);
+  const r=data.rows[idx];
+  const speed=(r.speed===null||r.speed===undefined)?0:r.speed;
+  const steer=(r.steer===null||r.steer===undefined)?0:r.steer;
+  const pedalRaw=(r.accPedal===null||r.accPedal===undefined)?0:r.accPedal;
+  const brakeRaw=(r.brake===null||r.brake===undefined)?0:r.brake;
+  const pedal=clamp(pedalRaw<=1?pedalRaw*100:pedalRaw,0,100);
+  const brake=clamp(brakeRaw<=1?brakeRaw*100:brakeRaw,0,100);
+  const lat=(r.latAcc===null||r.latAcc===undefined)?0:r.latAcc;
+  const lon=(r.longAcc===null||r.longAcc===undefined)?0:r.longAcc;
+  const vmax=cache.vmax;
+  const glim=Math.max(0.2,Math.ceil(cache.gmax*10)/10);
+  const gUnit=glim<=2?'g':'m/s²';
+  ctx.font='10px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+
+  /* --- 车速表 --- */
+  const gx=W*0.27, gy=Math.min(H*0.42,108), gr=Math.max(34,Math.min(66,W*0.13,H*0.2));
+  const a0=Math.PI*0.78, a1=Math.PI*2.22;
+  const frac=clamp(speed/vmax,0,1);
+  ctx.lineWidth=Math.max(6,gr*0.13); ctx.lineCap='round';
+  ctx.beginPath(); ctx.arc(gx,gy,gr,a0,a1); ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.stroke();
+  const grad=ctx.createLinearGradient(gx-gr,gy+gr,gx+gr,gy-gr);
+  grad.addColorStop(0,'#4cc9f0'); grad.addColorStop(.7,'#7ee0c0'); grad.addColorStop(1,'#ff6b6b');
+  ctx.beginPath(); ctx.arc(gx,gy,gr,a0,a0+(a1-a0)*frac); ctx.strokeStyle=grad; ctx.stroke();
+  ctx.lineWidth=1; ctx.strokeStyle='rgba(255,255,255,.18)';
+  for(let k=0;k<=8;k++){
+    const a=a0+(a1-a0)*k/8;
+    const c=Math.cos(a), si=Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(gx+c*(gr-8),gy+si*(gr-8)); ctx.lineTo(gx+c*gr,gy+si*gr); ctx.stroke();
+  }
+  const na=a0+(a1-a0)*frac;
+  ctx.beginPath(); ctx.moveTo(gx,gy); ctx.lineTo(gx+Math.cos(na)*(gr-10),gy+Math.sin(na)*(gr-10));
+  ctx.strokeStyle='#e8eefc'; ctx.lineWidth=2.2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(gx,gy,3.2,0,Math.PI*2); ctx.fillStyle='#e8eefc'; ctx.fill();
+  ctx.fillStyle='#e8eefc'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font='bold 30px -apple-system,BlinkMacSystemFont,sans-serif';
+  ctx.fillText(String(Math.round(speed)),gx,gy+gr*0.52);
+  ctx.font='10px -apple-system,sans-serif'; ctx.fillStyle='#8b9bc4';
+  ctx.fillText('km/h',gx,gy+gr*0.52+18);
+  ctx.fillStyle='#6f7fa8'; ctx.textAlign='left'; ctx.textBaseline='top';
+  ctx.fillText(fmtClock(replay.t),8,6);
+
+  /* --- 方向盘 --- */
+  const wx=W*0.73, wy=gy, wr=Math.max(26,Math.min(46,W*0.09));
+  const rot=clamp(steer,-540,540)*Math.PI/180;
+  ctx.save(); ctx.translate(wx,wy);
+  ctx.beginPath(); ctx.arc(0,0,wr,0,Math.PI*2); ctx.strokeStyle='rgba(255,255,255,.2)'; ctx.lineWidth=Math.max(5,wr*0.16); ctx.stroke();
+  ctx.rotate(rot);
+  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=Math.max(4,wr*0.12); ctx.lineCap='round';
+  ctx.beginPath(); ctx.arc(0,0,wr*0.42,Math.PI*0.15,Math.PI*0.85); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,-wr*0.42); ctx.lineTo(0,-wr*0.92); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-wr*0.38,wr*0.22); ctx.lineTo(wr*0.38,wr*0.22); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0,0,wr*0.14,0,Math.PI*2); ctx.fillStyle='#5ea8ff'; ctx.fill();
+  ctx.restore();
+  ctx.fillStyle='#8b9bc4'; ctx.textAlign='center'; ctx.textBaseline='top';
+  ctx.fillText(fmtVal(steer)+'°',wx,wy+wr+6);
+
+  /* --- 踏板 --- */
+  const barY=Math.min(H-112,gy+gr+24);
+  const barW=Math.max(80,W*0.26);
+  const bar=(x,y,label,v,color)=>{
+    ctx.fillStyle='#8b9bc4'; ctx.textAlign='left'; ctx.textBaseline='bottom';
+    ctx.fillText(label,x,y-4);
+    ctx.fillStyle='rgba(255,255,255,.07)'; ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(x,y,barW,8,4); else ctx.rect(x,y,barW,8);
+    ctx.fill();
+    if(v>0){
+      ctx.fillStyle=color; ctx.beginPath();
+      if(ctx.roundRect) ctx.roundRect(x,y,Math.max(2,barW*v/100),8,4); else ctx.rect(x,y,Math.max(2,barW*v/100),8);
+      ctx.fill();
+    }
+    ctx.fillStyle='#6f7fa8'; ctx.textAlign='right'; ctx.textBaseline='bottom';
+    ctx.fillText(Math.round(v)+'%',x+barW,y-4);
+  };
+  bar(18,barY,tr('sAccPedal'),pedal,'#43aa8b');
+  bar(18,barY+30,tr('sBrake'),brake,'#f94144');
+
+  /* --- g 圆 --- */
+  const hx=W-72, hy=barY+16, hr=Math.max(28,Math.min(38,W*0.07));
+  ctx.strokeStyle='rgba(255,255,255,.08)';
+  for(const k of [1,0.5]){ ctx.beginPath(); ctx.arc(hx,hy,hr*k,0,Math.PI*2); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(hx-hr,hy); ctx.lineTo(hx+hr,hy); ctx.moveTo(hx,hy-hr); ctx.lineTo(hx,hy+hr); ctx.stroke();
+  const dx=clamp(lat/glim,-1,1)*hr, dy=clamp(-lon/glim,-1,1)*hr;
+  ctx.beginPath(); ctx.arc(hx+dx,hy+dy,4.5,0,Math.PI*2); ctx.fillStyle='#f9c74f'; ctx.fill();
+  ctx.fillStyle='#8b9bc4'; ctx.textAlign='center'; ctx.textBaseline='top';
+  ctx.fillText(gUnit,hx,hy+hr+5);
+
+  /* --- 车速轨迹 --- */
+  const tx=14, ty=H-52, tw=W-28, th=32;
+  ctx.fillStyle='rgba(255,255,255,.025)'; ctx.fillRect(tx,ty,tw,th);
+  const spanT=Math.max(1,sp.b-sp.a);
+  const X=t=>tx+(t-sp.a)/spanT*tw;
+  const Y=v=>ty+th-clamp(v/vmax,0,1)*(th-4);
+  ctx.beginPath();
+  cache.pts.forEach(([t,v],i)=>{ i?ctx.lineTo(X(t),Y(v)):ctx.moveTo(X(t),Y(v)); });
+  ctx.strokeStyle='rgba(94,168,255,.35)'; ctx.lineWidth=1; ctx.stroke();
+  // 已播放部分
+  ctx.save(); ctx.beginPath(); ctx.rect(tx,ty,X(replay.t)-tx,th); ctx.clip();
+  ctx.beginPath();
+  cache.pts.forEach(([t,v],i)=>{ i?ctx.lineTo(X(t),Y(v)):ctx.moveTo(X(t),Y(v)); });
+  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=1.8; ctx.stroke();
+  ctx.restore();
+  const cx=X(replay.t);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(cx,ty); ctx.lineTo(cx,ty+th); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx,Y(speed),3.2,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
+  ctx.fillStyle='#6f7fa8'; ctx.textAlign='left'; ctx.textBaseline='top';
+  ctx.fillText(fmtClock(sp.a),tx,ty+th+4);
+  ctx.textAlign='right'; ctx.fillText(fmtClock(sp.b),tx+tw,ty+th+4);
 }
 
 function buildCharts(){
@@ -1045,6 +1620,10 @@ function buildCharts(){
     for(const spec of list){
       spec.page=page;
       host.appendChild(makeCard(spec));
+    }
+    if(page==='insight'){
+      host.appendChild(makeReplayCard());
+      host.appendChild(makeBatteryCard());
     }
     if(page==='drive'){
       const note=document.createElement('div');
@@ -1089,8 +1668,14 @@ function padRange(mn,mx){
 
 function renderChart(ch){
   if(!data.rows.length) return;
-  if(ch.spec.type==='bar') renderBar(ch);
-  else if(ch.spec.type==='bands') renderBands(ch);
+  const type=ch.spec.type||'line';
+  if(type==='bar') renderBar(ch);
+  else if(type==='bands') renderBands(ch);
+  else if(type==='radar') renderRadar(ch);
+  else if(type==='gg') renderGg(ch);
+  else if(type==='charge') renderCharge(ch);
+  else if(type==='eff') renderEff(ch);
+  else if(type==='heatmap') renderHeat(ch);
   else renderLine(ch);
 }
 
@@ -1485,6 +2070,360 @@ function renderBands(ch){
   ch.geo={kind:'bands',padL,padR,padT,padB,w,h,t0,t1,lanes,dpr:m.dpr,W,H,laneH,map};
 }
 
+/* ================= 洞察：辅助计算 ================= */
+const CHART_FONT='10px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+
+function rangeIdx(){
+  const [t0,t1]=state.range;
+  const rows=data.rows;
+  return {t0,t1,i0:lowerBound(rows,t0),i1:upperBound(rows,t1)};
+}
+function pctOf(arr,p){
+  if(!arr.length) return 0;
+  const a=arr.slice().sort((x,y)=>x-y);
+  return a[Math.min(a.length-1,Math.max(0,Math.round((a.length-1)*p)))];
+}
+function sessionsIn(list){
+  if(!list) return [];
+  const [t0,t1]=state.range;
+  return list.filter(x=>x.b>=t0 && x.a<=t1);
+}
+function emptyChart(ch){ ch.empty.hidden=false; ch.geo=null; clearOverlay(ch); }
+
+function insightScores(){
+  const st=computeStats();
+  const {i0,i1}=rangeIdx();
+  const rows=data.rows;
+  const stride=Math.max(1,Math.floor((i1-i0)/5000));
+  const longs=[], lats=[], mspd=[];
+  let jerk=0, jn=0, prevA=null, prevT=null, hard=0;
+  for(let i=i0;i<i1;i+=stride){
+    const r=rows[i];
+    if(r.longAcc!==null && r.longAcc!==undefined){
+      longs.push(Math.abs(r.longAcc));
+      if(prevA!==null){
+        const dt=r.t-prevT;
+        if(dt>0 && dt<=(data.gap||GAP)){ jerk+=Math.abs(r.longAcc-prevA)/dt; jn++; }
+      }
+      prevA=r.longAcc; prevT=r.t;
+      if(r.longAcc<-0.25) hard++;
+    } else prevA=null;
+    if(r.latAcc!==null && r.latAcc!==undefined) lats.push(Math.abs(r.latAcc));
+    if(r.speed!==null && r.speed!==undefined && r.speed>=1) mspd.push(r.speed);
+  }
+  const avgJerk=jn?jerk/jn:0;
+  const pLong=pctOf(longs,.95), pLat=pctOf(lats,.95), pSpd=pctOf(mspd,.95);
+  const distKm=st.distM/1000;
+  const whkm=distKm>0.05 ? (st.disKWh-st.regKWh)*1000/distKm : null;
+  const hardPerMin=st.movingS>60 ? hard*stride*60/st.movingS : 0;
+  return [
+    {key:'rSmooth', label:tr('rSmooth'), v:clamp(100-avgJerk*1200,0,100)},
+    {key:'rAccel',  label:tr('rAccel'),  v:clamp(pLong/0.3*100,0,100)},
+    {key:'rBrake',  label:tr('rBrake'),  v:clamp(100-hardPerMin*100,0,100)},
+    {key:'rCorner', label:tr('rCorner'), v:clamp(pLat/0.25*100,0,100)},
+    {key:'rSpeed',  label:tr('rSpeed'),  v:clamp(pSpd/110*100,0,100)},
+    {key:'rEco',    label:tr('rEco'),    v:whkm===null?0:clamp(100-(whkm-120)/1.8,0,100)}
+  ];
+}
+
+/* ================= 雷达图（驾驶指纹） ================= */
+function renderRadar(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const axes=insightScores();
+  ch.empty.hidden=true;
+  const cx=W/2, cy=H/2+4;
+  const R=Math.max(30,Math.min(W,H)/2-46);
+  const n=axes.length;
+  const ang=i=>-Math.PI/2 + i*2*Math.PI/n;
+
+  for(let k=1;k<=4;k++){
+    ctx.beginPath();
+    for(let i=0;i<n;i++){
+      const a=ang(i), x=cx+Math.cos(a)*R*k/4, y=cy+Math.sin(a)*R*k/4;
+      i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle='rgba(255,255,255,'+(k===4?0.13:0.05)+')';
+    ctx.lineWidth=1; ctx.stroke();
+  }
+
+  ctx.font=CHART_FONT;
+  for(let i=0;i<n;i++){
+    const a=ang(i);
+    ctx.strokeStyle='rgba(255,255,255,.06)';
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(a)*R,cy+Math.sin(a)*R); ctx.stroke();
+    const lx=cx+Math.cos(a)*(R+15), ly=cy+Math.sin(a)*(R+15);
+    ctx.fillStyle='#aebce0';
+    ctx.textAlign=Math.abs(Math.cos(a))<0.25?'center':(Math.cos(a)>0?'left':'right');
+    ctx.textBaseline='middle';
+    ctx.fillText(axes[i].label,lx,ly);
+  }
+
+  ctx.beginPath();
+  for(let i=0;i<n;i++){
+    const a=ang(i), rad=R*axes[i].v/100;
+    const x=cx+Math.cos(a)*rad, y=cy+Math.sin(a)*rad;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+  ctx.fillStyle='rgba(94,168,255,.18)'; ctx.fill();
+  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=1.8; ctx.stroke();
+  for(let i=0;i<n;i++){
+    const a=ang(i), rad=R*axes[i].v/100;
+    ctx.beginPath(); ctx.arc(cx+Math.cos(a)*rad, cy+Math.sin(a)*rad, 2.6, 0, Math.PI*2);
+    ctx.fillStyle='#5ea8ff'; ctx.fill();
+  }
+
+  ch.geo={kind:'radar',cx,cy,R,n,axes,ang,dpr:m.dpr,W,H};
+}
+
+/* ================= g-g 图 ================= */
+function renderGg(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const {i0,i1}=rangeIdx();
+  const rows=data.rows;
+  const stride=Math.max(1,Math.floor((i1-i0)/4000));
+  const pts=[]; let maxA=0;
+  for(let i=i0;i<i1;i+=stride){
+    const r=rows[i];
+    if(r.latAcc===null||r.latAcc===undefined||r.longAcc===null||r.longAcc===undefined) continue;
+    pts.push([r.latAcc,r.longAcc,r.speed]);
+    maxA=Math.max(maxA,Math.abs(r.latAcc),Math.abs(r.longAcc));
+  }
+  if(!pts.length){ emptyChart(ch); return; }
+  ch.empty.hidden=true;
+
+  const padL=40,padR=14,padT=12,padB=22;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  const lim=Math.max(0.2,Math.ceil(maxA*10)/10);
+  const cx=padL+w/2, cy=padT+h/2;
+  const sx=w/2/lim, sy=h/2/lim;
+
+  ctx.font=CHART_FONT; ctx.lineWidth=1;
+  for(let k=1;k<=2;k++){
+    ctx.beginPath();
+    ctx.ellipse(cx,cy,w/2*k/2,h/2*k/2,0,0,Math.PI*2);
+    ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.stroke();
+  }
+  ctx.strokeStyle='rgba(255,255,255,.14)';
+  ctx.beginPath(); ctx.moveTo(padL,cy); ctx.lineTo(padL+w,cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx,padT); ctx.lineTo(cx,padT+h); ctx.stroke();
+  ctx.fillStyle='#6f7fa8'; ctx.textAlign='center'; ctx.textBaseline='top';
+  ctx.fillText(fmtVal(-lim),padL,cy+3); ctx.fillText(fmtVal(lim),padL+w,cy+3);
+  ctx.textAlign='right'; ctx.textBaseline='middle';
+  ctx.fillText(fmtVal(lim),cx-4,padT+2); ctx.fillText(fmtVal(-lim),cx-4,padT+h-2);
+
+  for(const [la,lo,sp] of pts){
+    const x=cx+la*sx, y=cy-lo*sy;
+    if(x<padL||x>padL+w||y<padT||y>padT+h) continue;
+    const v=sp===null||sp===undefined?0:sp;
+    const hue=210-clamp(v/110,0,1)*180;
+    ctx.fillStyle=`hsla(${hue},85%,62%,.5)`;
+    ctx.beginPath(); ctx.arc(x,y,1.7,0,Math.PI*2); ctx.fill();
+  }
+  const unit = lim<=2 ? 'g' : 'm/s²';
+  ch.geo={kind:'gg',padL,padT,w,h,cx,cy,sx,sy,lim,pts,unit,dpr:m.dpr,W,H};
+}
+
+/* ================= 充电曲线 ================= */
+function renderCharge(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const sessions=sessionsIn(data.chargeSessions);
+  const sums=new Array(101).fill(0), counts=new Array(101).fill(0);
+  const lines=[]; let maxKW=1;
+  for(const se of sessions){
+    let line=[]; let lastSoc=-10;
+    for(let i=se.i0;i<=se.i1;i++){
+      const r=data.rows[i];
+      if(r.chrgPwr===null||r.chrgPwr===undefined||r.soc===null||r.soc===undefined) continue;
+      const soc=clamp(r.soc,0,100);
+      const k=Math.round(soc);
+      sums[k]+=r.chrgPwr; counts[k]++;
+      if(r.chrgPwr>maxKW) maxKW=r.chrgPwr;
+      if(soc-lastSoc>=1){ line.push([soc,r.chrgPwr]); lastSoc=soc; }
+    }
+    if(line.length>1) lines.push(line);
+  }
+  if(!sessions.length || !lines.length){ emptyChart(ch); return; }
+  ch.empty.hidden=true;
+
+  const padL=44,padR=16,padT=14,padB=24;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  const yMax=Math.max(1,maxKW*1.15);
+  const X=v=>padL+v/100*w;
+  const Y=v=>padT+h-v/yMax*h;
+
+  const yt=axisTicks(0,yMax,4);
+  ctx.font=CHART_FONT; ctx.textAlign='right'; ctx.textBaseline='middle';
+  ctx.fillStyle='#7b8bb4'; ctx.strokeStyle='rgba(255,255,255,.06)';
+  for(const v of yt.ticks){
+    const y=Y(v);
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+w,y); ctx.stroke();
+    ctx.fillText(fmtVal(v),padL-8,y);
+  }
+  ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='#6f7fa8';
+  for(let v=0;v<=100;v+=20){
+    ctx.fillText(v+'%',X(v),padT+h+7);
+    ctx.strokeStyle='rgba(255,255,255,.04)';
+    ctx.beginPath(); ctx.moveTo(X(v),padT); ctx.lineTo(X(v),padT+h); ctx.stroke();
+  }
+
+  ctx.save(); ctx.beginPath(); ctx.rect(padL,padT,w,h); ctx.clip();
+  for(const line of lines){
+    ctx.beginPath();
+    line.forEach(([soc,kw],i)=>{ i?ctx.lineTo(X(soc),Y(kw)):ctx.moveTo(X(soc),Y(kw)); });
+    ctx.strokeStyle='rgba(76,201,240,.28)'; ctx.lineWidth=1.2; ctx.stroke();
+  }
+  ctx.beginPath();
+  let started=false;
+  for(let k=0;k<=100;k++){
+    if(!counts[k]) continue;
+    const v=sums[k]/counts[k];
+    if(!started){ ctx.moveTo(X(k),Y(v)); started=true; } else ctx.lineTo(X(k),Y(v));
+  }
+  if(started){ ctx.strokeStyle='#4cc9f0'; ctx.lineWidth=2.2; ctx.lineJoin='round'; ctx.stroke(); }
+  ctx.restore();
+
+  ch.geo={kind:'charge',padL,padT,w,h,X,Y,yMax,bins:sums.map((v,i)=>counts[i]?v/counts[i]:null),counts,sessions:lines.length,dpr:m.dpr,W,H};
+}
+
+/* ================= 能耗随车速 ================= */
+function renderEff(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const {i0,i1}=rangeIdx();
+  const rows=data.rows;
+  const BIN=10, N=16;
+  const bins=Array.from({length:N},()=>({dist:0,energy:0}));
+  for(let i=i0+1;i<i1;i++){
+    const p=rows[i-1], r=rows[i];
+    const dt=r.t-p.t;
+    if(dt<=0 || dt>(data.gap||GAP)) continue;
+    const cp=p.chrgPwr, cr=r.chrgPwr;
+    if((cp!==null&&cp!==undefined&&cp>0.5) || (cr!==null&&cr!==undefined&&cr>0.5)) continue;
+    const v0=p.speed, v1=r.speed;
+    const vv=(v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined)?(v0+v1)/2
+           :(v0!==null&&v0!==undefined)?v0
+           :(v1!==null&&v1!==undefined)?v1:null;
+    if(vv===null || vv<5) continue;
+    const pw=(p.power!==null&&p.power!==undefined&&r.power!==null&&r.power!==undefined)?(p.power+r.power)/2
+           :(p.power!==null&&p.power!==undefined)?p.power
+           :(r.power!==null&&r.power!==undefined)?r.power:null;
+    if(pw===null) continue;
+    const k=Math.min(N-1,Math.floor(vv/BIN));
+    bins[k].dist+=vv/3.6*dt;
+    bins[k].energy+=pw*dt/3600;
+  }
+  const pts=[];
+  bins.forEach((b,i)=>{
+    if(b.dist>30) pts.push({v:i*BIN+BIN/2, whkm:b.energy*1e6/b.dist, dist:b.dist});
+  });
+  if(!pts.length){ emptyChart(ch); return; }
+  ch.empty.hidden=true;
+
+  const padL=46,padR=16,padT=14,padB=24;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  let mn=Infinity,mx=-Infinity;
+  for(const p of pts){ mn=Math.min(mn,p.whkm); mx=Math.max(mx,p.whkm); }
+  if(mx-mn<20){ mn-=10; mx+=10; }
+  const xMax=Math.max(60,...pts.map(p=>p.v))*1.15;
+  const [y0,y1]=padRange(mn,mx);
+  const X=v=>padL+v/xMax*w;
+  const Y=v=>padT+h-(v-y0)/(y1-y0)*h;
+
+  const yt=axisTicks(y0,y1,4);
+  ctx.font=CHART_FONT; ctx.textAlign='right'; ctx.textBaseline='middle';
+  ctx.fillStyle='#7b8bb4'; ctx.strokeStyle='rgba(255,255,255,.06)';
+  for(const v of yt.ticks){
+    const y=Y(v);
+    if(y<padT-1||y>padT+h+1) continue;
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+w,y); ctx.stroke();
+    ctx.fillText(fmtAxis(v,yt.step),padL-8,y);
+  }
+  ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='#6f7fa8';
+  for(let v=0;v<=xMax;v+=20){
+    ctx.fillText(v+'',X(v),padT+h+7);
+    ctx.strokeStyle='rgba(255,255,255,.04)';
+    ctx.beginPath(); ctx.moveTo(X(v),padT); ctx.lineTo(X(v),padT+h); ctx.stroke();
+  }
+
+  const bw=Math.max(3,Math.min(26, w/N-4));
+  for(const p of pts){
+    const x=X(p.v), y=Y(p.whkm);
+    const bh=padT+h-y;
+    const grad=ctx.createLinearGradient(0,y,0,padT+h);
+    grad.addColorStop(0,'rgba(249,199,79,.95)');
+    grad.addColorStop(1,'rgba(249,199,79,.25)');
+    ctx.fillStyle=grad;
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(x-bw/2,y,bw,Math.max(1,bh),[3,3,0,0]);
+    else ctx.rect(x-bw/2,y,bw,Math.max(1,bh));
+    ctx.fill();
+  }
+  ctx.beginPath();
+  pts.forEach((p,i)=>{ i?ctx.lineTo(X(p.v),Y(p.whkm)):ctx.moveTo(X(p.v),Y(p.whkm)); });
+  ctx.strokeStyle='rgba(249,199,79,.9)'; ctx.lineWidth=1.6; ctx.stroke();
+  for(const p of pts){
+    ctx.beginPath(); ctx.arc(X(p.v),Y(p.whkm),2.4,0,Math.PI*2);
+    ctx.fillStyle='#f9c74f'; ctx.fill();
+  }
+
+  ch.geo={kind:'eff',padL,padT,w,h,X,Y,pts,y0,y1,xMax,dpr:m.dpr,W,H};
+}
+
+/* ================= 用车热力图 ================= */
+function renderHeat(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const {i0,i1}=rangeIdx();
+  const rows=data.rows;
+  const cells=Array.from({length:7},()=>new Array(24).fill(0));
+  for(let i=i0+1;i<i1;i++){
+    const p=rows[i-1], r=rows[i];
+    const dt=r.t-p.t;
+    if(dt<=0 || dt>(data.gap||GAP)) continue;
+    const v0=p.speed, v1=r.speed;
+    const vv=(v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined)?(v0+v1)/2
+           :(v0!==null&&v0!==undefined)?v0
+           :(v1!==null&&v1!==undefined)?v1:null;
+    if(vv===null || vv<1) continue;
+    const d=new Date(p.t*1000);
+    const dow=(d.getDay()+6)%7;
+    cells[dow][d.getHours()]+=dt;
+  }
+  const max=Math.max(0,...cells.map(r=>Math.max(...r)));
+  ch.empty.hidden=true;
+
+  const padL=40,padR=10,padT=10,padB=20;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  const cw=w/24, chh=h/7;
+  const base=new Date(2024,0,1);
+  ctx.font=CHART_FONT; ctx.textBaseline='middle';
+  for(let d=0;d<7;d++){
+    const dt=new Date(base.getTime()+d*86400000);
+    ctx.fillStyle='#7b8bb4'; ctx.textAlign='right';
+    ctx.fillText(dt.toLocaleDateString(LOCALE[lang],{weekday:'short'}),padL-6,padT+chh*d+chh/2);
+    for(let hr=0;hr<24;hr++){
+      const v=cells[d][hr];
+      const q=max>0?v/max:0;
+      let fill='rgba(255,255,255,.03)';
+      if(v>0){
+        const hue=205-160*q;
+        fill=`hsla(${hue},80%,${28+34*q}%,${.35+.55*q})`;
+      }
+      ctx.fillStyle=fill;
+      ctx.fillRect(padL+hr*cw+0.5,padT+d*chh+0.5,Math.max(1,cw-1),Math.max(1,chh-1));
+    }
+  }
+  ctx.fillStyle='#6f7fa8'; ctx.textAlign='center'; ctx.textBaseline='top';
+  for(let hr=0;hr<24;hr+=3) ctx.fillText(pad2(hr)+':00',padL+hr*cw+cw/2,padT+h+5);
+
+  ch.geo={kind:'heat',padL,padT,cw,chh,cells,max,dpr:m.dpr,W,H};
+}
+
 /* ================= 悬浮提示 ================= */
 const tipEl=document.getElementById('tip');
 
@@ -1511,11 +2450,111 @@ function placeTip(clientX,clientY,html){
   tipEl.style.top=top+'px';
 }
 
+function angDiff(a,b){
+  let d=(a-b)%(Math.PI*2);
+  if(d>Math.PI) d-=Math.PI*2;
+  if(d<-Math.PI) d+=Math.PI*2;
+  return Math.abs(d);
+}
+function hoverRadar(ch,g,x,y,e){
+  const dx=x-g.cx, dy=y-g.cy;
+  if(Math.hypot(dx,dy)>g.R+26){ clearOverlay(ch); return; }
+  const a0=Math.atan2(dy,dx);
+  let best=0, bd=1e9;
+  for(let i=0;i<g.n;i++){ const d=angDiff(a0,g.ang(i)); if(d<bd){ bd=d; best=i; } }
+  const ax=g.axes[best];
+  const octx=ch.overlay.getContext('2d');
+  octx.setTransform(g.dpr,0,0,g.dpr,0,0);
+  octx.clearRect(0,0,g.W,g.H);
+  const a=g.ang(best), r=g.R*ax.v/100;
+  octx.beginPath(); octx.arc(g.cx+Math.cos(a)*r,g.cy+Math.sin(a)*r,5,0,Math.PI*2);
+  octx.fillStyle='#5ea8ff'; octx.fill();
+  octx.lineWidth=1.5; octx.strokeStyle='#0b1020'; octx.stroke();
+  placeTip(e.clientX,e.clientY,`<div class="tt">${tr('tFingerprint')}</div><div class="tr"><i style="background:#5ea8ff"></i><span>${ax.label}</span><b>${Math.round(ax.v)} / 100</b></div>`);
+}
+function hoverGg(ch,g,x,y,e){
+  if(x<g.padL||x>g.padL+g.w||y<g.padT||y>g.padT+g.h){ clearOverlay(ch); return; }
+  let best=null, bd=1e9;
+  for(const p of g.pts){
+    const px=g.cx+p[0]*g.sx, py=g.cy-p[1]*g.sy;
+    const d=(px-x)*(px-x)+(py-y)*(py-y);
+    if(d<bd){ bd=d; best=p; }
+  }
+  if(!best || bd>18*18){ clearOverlay(ch); return; }
+  const octx=ch.overlay.getContext('2d');
+  octx.setTransform(g.dpr,0,0,g.dpr,0,0);
+  octx.clearRect(0,0,g.W,g.H);
+  const px=g.cx+best[0]*g.sx, py=g.cy-best[1]*g.sy;
+  octx.beginPath(); octx.arc(px,py,5,0,Math.PI*2);
+  octx.fillStyle='#fff'; octx.fill();
+  octx.lineWidth=1.5; octx.strokeStyle='#0b1020'; octx.stroke();
+  placeTip(e.clientX,e.clientY,`<div class="tt">${tr('tGg')}</div>
+    <div class="tr"><i style="background:#4cc9f0"></i><span>${tr('sLat')}</span><b>${fmtVal(best[0])} ${g.unit}</b></div>
+    <div class="tr"><i style="background:#f9c74f"></i><span>${tr('sLong')}</span><b>${fmtVal(best[1])} ${g.unit}</b></div>
+    <div class="tr"><i style="background:#90be6d"></i><span>${tr('sSpeed')}</span><b>${best[2]===null||best[2]===undefined?'—':fmtVal(best[2])} km/h</b></div>`);
+}
+function hoverCharge(ch,g,x,y,e){
+  if(x<g.padL||x>g.padL+g.w||y<g.padT||y>g.padT+g.h){ clearOverlay(ch); return; }
+  const soc=clamp(Math.round((x-g.padL)/g.w*100),0,100);
+  const v=g.bins[soc];
+  const octx=ch.overlay.getContext('2d');
+  octx.setTransform(g.dpr,0,0,g.dpr,0,0);
+  octx.clearRect(0,0,g.W,g.H);
+  octx.strokeStyle='rgba(255,255,255,.35)'; octx.setLineDash([4,4]);
+  octx.beginPath(); octx.moveTo(g.X(soc),g.padT); octx.lineTo(g.X(soc),g.padT+g.h); octx.stroke();
+  octx.setLineDash([]);
+  if(v!==null){
+    octx.beginPath(); octx.arc(g.X(soc),g.Y(v),4,0,Math.PI*2);
+    octx.fillStyle='#4cc9f0'; octx.fill();
+  }
+  placeTip(e.clientX,e.clientY,`<div class="tt">${tr('tChargeCurve')}</div>
+    <div class="tr"><i style="background:#4cc9f0"></i><span>SOC ${soc}%</span><b>${v===null?'—':fmtVal(v)+' kW'}</b></div>
+    <div class="tr"><i style="background:transparent"></i><span>${tr('battSessions')}</span><b>${g.sessions}</b></div>`);
+}
+function hoverEff(ch,g,x,y,e){
+  if(x<g.padL||x>g.padL+g.w||y<g.padT||y>g.padT+g.h){ clearOverlay(ch); return; }
+  const v=(x-g.padL)/g.w*g.xMax;
+  let best=null, bd=1e9;
+  for(const p of g.pts){ const d=Math.abs(p.v-v); if(d<bd){ bd=d; best=p; } }
+  if(!best || bd>10){ clearOverlay(ch); return; }
+  const octx=ch.overlay.getContext('2d');
+  octx.setTransform(g.dpr,0,0,g.dpr,0,0);
+  octx.clearRect(0,0,g.W,g.H);
+  const px=g.X(best.v), py=g.Y(best.whkm);
+  octx.strokeStyle='rgba(255,255,255,.3)'; octx.setLineDash([4,4]);
+  octx.beginPath(); octx.moveTo(px,g.padT); octx.lineTo(px,g.padT+g.h); octx.stroke();
+  octx.setLineDash([]);
+  octx.beginPath(); octx.arc(px,py,4.5,0,Math.PI*2);
+  octx.fillStyle='#f9c74f'; octx.fill();
+  placeTip(e.clientX,e.clientY,`<div class="tt">${tr('tEff')}</div>
+    <div class="tr"><i style="background:#f9c74f"></i><span>${Math.round(best.v-5)}–${Math.round(best.v+5)} km/h</span><b>${Math.round(best.whkm)} Wh/km</b></div>
+    <div class="tr"><i style="background:transparent"></i><span>${tr('kDist')}</span><b>${fmtVal(best.dist/1000)} km</b></div>`);
+}
+function hoverHeat(ch,g,x,y,e){
+  if(x<g.padL||x>g.padL+g.cw*24||y<g.padT||y>g.padT+g.chh*7){ clearOverlay(ch); return; }
+  const col=clamp(Math.floor((x-g.padL)/g.cw),0,23);
+  const row=clamp(Math.floor((y-g.padT)/g.chh),0,6);
+  const v=g.cells[row][col];
+  const octx=ch.overlay.getContext('2d');
+  octx.setTransform(g.dpr,0,0,g.dpr,0,0);
+  octx.clearRect(0,0,g.W,g.H);
+  octx.strokeStyle='#fff'; octx.lineWidth=1.5;
+  octx.strokeRect(g.padL+col*g.cw+0.5,g.padT+row*g.chh+0.5,Math.max(1,g.cw-1),Math.max(1,g.chh-1));
+  const dt=new Date(2024,0,1+row);
+  const wd=dt.toLocaleDateString(LOCALE[lang],{weekday:'long'});
+  placeTip(e.clientX,e.clientY,`<div class="tt">${tr('tHeat')}</div>
+    <div class="tr"><i style="background:#5ea8ff"></i><span>${wd} ${pad2(col)}:00–${pad2(col)}:59</span><b>${v>0?fmtDur(v):'—'}</b></div>`);
+}
 function onHover(ch,e){
   const g=ch.geo;
   if(!g || !data.rows.length) return;
   const rect=ch.overlay.getBoundingClientRect();
   const x=e.clientX-rect.left, y=e.clientY-rect.top;
+  if(g.kind==='radar') return hoverRadar(ch,g,x,y,e);
+  if(g.kind==='gg') return hoverGg(ch,g,x,y,e);
+  if(g.kind==='charge') return hoverCharge(ch,g,x,y,e);
+  if(g.kind==='eff') return hoverEff(ch,g,x,y,e);
+  if(g.kind==='heat') return hoverHeat(ch,g,x,y,e);
   if(x<g.padL || x>g.padL+g.w || y<g.padT || y>g.padT+g.h){ clearOverlay(ch); return; }
 
   const octx=ch.overlay.getContext('2d');
@@ -1934,6 +2973,8 @@ function renderActivePage(){
   const kp=$('#kpis');
   kp.hidden = state.tab!=='dash';
   if(state.tab==='dash') renderKPIs();
+  if(state.tab==='insight'){ renderBatteryCard(); setupReplay(); if(replay.playing) drawReplay(); }
+  else pauseReplay();
   updateDriveNote();
   for(const ch of state.charts.values()){
     if(ch.spec.page===state.tab) renderChart(ch);
@@ -2080,6 +3121,7 @@ async function handleFileList(list){
 
 $('#langSel').addEventListener('change',e=>setLang(e.target.value));
 
+$('#exportBtn').addEventListener('click',exportCSV);
 $('#openBtn').addEventListener('click',()=>$('#fileInput').click());
 $('#pickBtn').addEventListener('click',()=>$('#fileInput').click());
 $('#fileInput').addEventListener('change',e=>handleFileList(e.target.files));
@@ -2120,6 +3162,9 @@ window.__xpeng={
     return data.rows.length;
   },
   stats:computeStats,
+  scores:insightScores,
+  replay,
+  csv:buildCSV,
   setRange
 };
 
