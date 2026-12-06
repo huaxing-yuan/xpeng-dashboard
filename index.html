@@ -1,0 +1,2053 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="XPENG driving data dashboard · 小鹏行车数据看板 · Tableau de bord XPENG — local, private, no upload." />
+<meta name="theme-color" content="#0b1020" />
+<title>小鹏行车数据看板</title>
+<style>
+  :root{
+    --bg:#0b1020; --card:#121b33; --card2:#16213e; --line:#243256;
+    --text:#e8eefc; --muted:#8b9bc4; --accent:#5ea8ff; --accent2:#7ee0c0;
+    --danger:#ff6b6b; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 600px at 18% -10%, #182a55 0, transparent 62%),
+      radial-gradient(900px 500px at 100% 0, #142b3f 0, transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,Roboto,sans-serif;
+    min-height:100vh;
+  }
+  button{font-family:inherit}
+  .wrap{max-width:1440px;margin:0 auto;padding:0 16px 48px}
+  header{
+    position:sticky;top:0;z-index:30;
+    background:rgba(9,14,28,.82);backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--line);
+  }
+  .head-in{max-width:1440px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:.4px}
+  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+  .brand small{color:var(--muted);font-weight:400;font-size:11px}
+  #metaLine{color:var(--muted);font-size:12px;flex:1;min-width:200px}
+  .btn{
+    border:1px solid var(--line);background:var(--card2);color:var(--text);
+    padding:7px 12px;border-radius:9px;font-size:12px;cursor:pointer;
+    transition:.15s;
+  }
+  .btn:hover{border-color:#3b5387;background:#1b2a4d}
+  .btn.primary{background:linear-gradient(135deg,#2f7bff,#5ea8ff);border-color:transparent;color:#fff;font-weight:600}
+  .btn.primary:hover{filter:brightness(1.1)}
+  .langsel{
+    border:1px solid var(--line);background:var(--card2);color:var(--text);
+    padding:7px 9px;border-radius:9px;font-size:12px;cursor:pointer;font-family:inherit;
+  }
+  .langsel:hover{border-color:#3b5387}
+  .privacy{margin:18px auto 0;max-width:560px;text-align:left;display:flex;flex-direction:column;gap:9px}
+  .privacy-row{
+    display:flex;gap:10px;align-items:flex-start;background:rgba(9,15,30,.45);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+    font-size:12px;color:var(--muted);line-height:1.55;
+  }
+  .privacy-row b{color:#dfe8ff;font-weight:600}
+  .privacy-row .ico{font-size:15px;line-height:1.3;flex:0 0 auto}
+  .privacy-row a{color:#9fc4ff;text-decoration:none;word-break:break-all}
+  .privacy-row a:hover{text-decoration:underline}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+  .chip{font-size:11px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:#0f1830;color:var(--muted)}
+  .chip.ok{border-color:#2c6a56;color:#9df0d0;background:#0e211d}
+  .chip.bad{border-color:#6a2c33;color:#ffb3b8;background:#211012}
+  .landing{
+    min-height:calc(100vh - 54px);display:flex;align-items:center;justify-content:center;padding:24px;
+  }
+  .landing-card{
+    width:min(720px,100%);border:1px solid var(--line);border-radius:20px;
+    background:linear-gradient(160deg,rgba(24,36,70,.9),rgba(14,22,42,.95));
+    padding:34px 30px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.45);
+  }
+  .landing h1{margin:0 0 8px;font-size:26px}
+  .landing p{margin:0 auto;color:var(--muted);font-size:13px;line-height:1.7;max-width:520px}
+  .drop{
+    margin:24px 0 0;border:1.5px dashed #33487a;border-radius:16px;padding:30px 18px;
+    background:rgba(9,15,30,.35);transition:.18s;
+  }
+  .drop.hover{border-color:var(--accent);background:rgba(94,168,255,.08)}
+  .drop b{display:block;margin-bottom:6px;font-size:14px}
+  .drop span{color:var(--muted);font-size:12px}
+  .hint{color:#6f7fa8;font-size:11px;margin-top:16px;line-height:1.6}
+  .timecard{
+    margin-top:16px;background:var(--card);border:1px solid var(--line);
+    border-radius:var(--radius);padding:12px 14px 10px;
+  }
+  .timehead{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px}
+  .timehead .lbl{color:var(--muted);font-size:11px;margin-right:8px}
+  #rangeText{font-size:13px;font-variant-numeric:tabular-nums}
+  #rangeText .arrow{color:var(--muted);margin:0 5px}
+  #rangeText .muted{color:var(--muted)}
+  .toggle{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+  .toggle input{accent-color:var(--accent);margin:0}
+  .quick{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+  .qbtn{
+    border:1px solid var(--line);background:#0e1730;color:#b9c8ea;
+    font-size:11px;padding:4px 9px;border-radius:999px;cursor:pointer;white-space:nowrap;
+  }
+  .qbtn:hover{border-color:#4061a2;color:#fff}
+  .overview-wrap{position:relative;height:66px;width:100%;cursor:crosshair;user-select:none;touch-action:none}
+  #overview{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .hintline{color:#5f6f96;font-size:10px;margin-top:4px}
+  .tabs{display:flex;gap:4px;margin:16px 0 14px;border-bottom:1px solid var(--line);padding-bottom:0;overflow-x:auto}
+  .tabs button{
+    background:none;border:0;color:var(--muted);font-size:13px;padding:9px 16px;
+    cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;
+  }
+  .tabs button:hover{color:#d8e4ff}
+  .tabs button.active{color:#fff;border-bottom-color:var(--accent)}
+  .page{display:none}
+  .page.active{display:block}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px;min-width:0}
+  .kpi .k{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi .v{font-size:21px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums;line-height:1.15}
+  .kpi .v small{font-size:11px;font-weight:400;color:var(--muted);margin-left:3px}
+  .kpi .s{font-size:10px;color:#6f7fa8;margin-top:2px}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{
+    background:linear-gradient(180deg,rgba(21,31,58,.92),rgba(15,23,44,.92));
+    border:1px solid var(--line);border-radius:var(--radius);padding:12px 13px 10px;min-width:0;
+  }
+  .card.wide{grid-column:1/-1}
+  .card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .card-title{font-size:12.5px;font-weight:600;color:#dbe6ff;white-space:nowrap}
+  .card-title .unit{font-weight:400;color:var(--muted);font-size:10.5px;margin-left:4px}
+  .card-title .note{font-weight:400;color:#6f7fa8;font-size:10.5px;margin-left:6px}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
+  .lg{background:none;border:0;padding:2px 0;color:#c3d1ee;font-size:11px;display:flex;align-items:center;gap:5px;cursor:pointer}
+  .lg i{width:9px;height:9px;border-radius:2.5px;display:inline-block;flex:0 0 auto}
+  .lg.off{opacity:.3;text-decoration:line-through}
+  .chart-wrap{position:relative;width:100%}
+  .chart-wrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .chart-wrap canvas.base{z-index:0}
+  .chart-wrap canvas.overlay{z-index:1;pointer-events:auto;cursor:crosshair}
+  .empty{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:#5d6d94;font-size:12px;background:rgba(10,16,32,.35);border-radius:8px;pointer-events:none;
+  }
+  .info-card{color:var(--muted);font-size:12px;line-height:1.8}
+  .info-card b{color:#dfe8ff;font-weight:600}
+  .info-card code{background:#0c152b;padding:1px 5px;border-radius:4px;color:#9fc4ff;font-size:11px}
+  #tip{
+    position:fixed;z-index:100;display:none;pointer-events:none;
+    background:rgba(10,17,35,.97);border:1px solid #31456f;border-radius:10px;
+    padding:8px 10px;font-size:11.5px;box-shadow:0 12px 34px rgba(0,0,0,.5);
+    min-width:150px;backdrop-filter:blur(8px);
+  }
+  #tip .tt{color:#9fb2dc;font-size:10.5px;margin-bottom:5px;font-variant-numeric:tabular-nums}
+  #tip .tr{display:flex;align-items:center;gap:6px;margin-top:3px;white-space:nowrap}
+  #tip .tr i{width:8px;height:8px;border-radius:2px;flex:0 0 auto}
+  #tip .tr span{color:#aebce0}
+  #tip .tr b{margin-left:auto;padding-left:14px;font-variant-numeric:tabular-nums}
+  .loading{
+    position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;
+    background:rgba(6,10,20,.7);backdrop-filter:blur(3px);
+  }
+  .loading.on{display:flex}
+  .spinner{width:34px;height:34px;border-radius:50%;border:3px solid #22345c;border-top-color:var(--accent);animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .toast{
+    position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);
+    background:#1c2745;border:1px solid #37507f;color:#e8eefc;padding:9px 14px;border-radius:10px;
+    font-size:12px;opacity:0;pointer-events:none;transition:.25s;z-index:120;max-width:90vw;
+  }
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header id="topbar">
+  <div class="head-in">
+    <div class="brand"><span class="dot"></span><span data-i18n="appTitle">小鹏行车数据看板</span> <small id="brandSub">XPENG DATA</small></div>
+    <div id="metaLine" data-i18n="metaWaiting">等待导入数据…</div>
+    <select id="langSel" class="langsel" aria-label="Language">
+      <option value="zh">中文</option>
+      <option value="en">English</option>
+      <option value="fr">Français</option>
+    </select>
+    <button class="btn" id="openBtn" type="button" data-i18n="importData">导入新数据</button>
+  </div>
+</header>
+
+<input id="fileInput" type="file" accept=".csv,text/csv" multiple hidden />
+
+<div id="landing" class="landing">
+  <div class="landing-card">
+    <h1 data-i18n="landingTitle">把行车数据拖进来</h1>
+    <p data-i18n="landingDesc">选择或拖入车辆导出的三个 CSV：驾驶操作、三电能量、车身状态。数据只在你的浏览器本地解析，不会上传。</p>
+    <div class="drop" id="drop">
+      <b data-i18n="dropTitle">拖拽 CSV 到这里</b>
+      <span data-i18n="dropSub">或点击下方按钮选择文件</span>
+      <div style="margin-top:16px"><button class="btn primary" id="pickBtn" type="button" data-i18n="pickFiles">选择 CSV 文件</button></div>
+    </div>
+    <div class="chips" id="fileChips"></div>
+
+    <div class="privacy">
+      <div class="privacy-row">
+        <span class="ico">🔒</span>
+        <div><b data-i18n="privacyTitle">你的数据全在本地</b><br><span data-i18n="privacyDesc">不会上传到任何服务器，也不会离开你的浏览器。</span></div>
+      </div>
+      <div class="privacy-row">
+        <span class="ico">⬇</span>
+        <div><b data-i18n="downloadTitle">还没有数据？</b><br><span data-i18n="downloadDesc">登录小鹏账户下载你的行车数据：</span>
+          <a href="https://www.xpeng.com/data-act/my-data" target="_blank" rel="noopener">xpeng.com/data-act/my-data</a>
+        </div>
+      </div>
+      <div class="privacy-row">
+        <span class="ico">💾</span>
+        <div><b data-i18n="localTitle">想离线使用？</b><br><span data-i18n="localDesc">把这一页保存为 HTML 文件，双击即可在本地打开，不需要服务器或联网。</span></div>
+      </div>
+    </div>
+
+    <div class="hint" data-i18n-html="hintName">
+      文件名包含 <code>operation</code> / <code>power_energy</code> / <code>status</code> 会自动识别，<br>
+      主要看 <code>vin</code>、<code>timer</code> 等表头字段，不依赖文件名。
+    </div>
+  </div>
+</div>
+</div>
+
+<div id="app" hidden>
+  <div class="wrap">
+    <section class="timecard">
+      <div class="timehead">
+        <div><span class="lbl" data-i18n="timeRange">时间范围</span><span id="rangeText">—</span></div>
+        <label class="toggle"><input type="checkbox" id="compressToggle" checked /> <span data-i18n="compressGaps">压缩无数据空档</span></label>
+        <div class="quick" id="quickJumps"></div>
+      </div>
+      <div class="overview-wrap"><canvas id="overview"></canvas></div>
+      <div class="hintline" data-i18n="overviewHint">在下方拖动选择时段 · 拖两端调整范围 · 拖中间平移 · 双击恢复全部；图表默认压缩无数据的长间隔</div>
+    </section>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="dash" class="active" type="button" data-i18n="tabDash">概览</button>
+      <button data-tab="drive" type="button" data-i18n="tabDrive">驾驶</button>
+      <button data-tab="energy" type="button" data-i18n="tabEnergy">能量</button>
+      <button data-tab="body" type="button" data-i18n="tabBody">车身</button>
+    </nav>
+
+    <section id="kpis" class="kpis"></section>
+
+    <section id="page-dash" class="page active"></section>
+    <section id="page-drive" class="page"></section>
+    <section id="page-energy" class="page"></section>
+    <section id="page-body" class="page"></section>
+  </div>
+</div>
+
+<div id="tip"></div>
+<div id="loading" class="loading"><div class="spinner"></div></div>
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= 常量 ================= */
+const GAP = 180; // 超过 3 分钟视为断档，不连线、不积分
+
+const C = {
+  speed:'#4cc9f0', longAcc:'#f9c74f', latAcc:'#f8961e', steer:'#90be6d',
+  accPedal:'#43aa8b', brake:'#f94144', gear:'#7b8cff', odo:'#c77dff',
+  soc:'#80ed99', range:'#57cc99', power:'#f9844a', charge:'#4cc9f0',
+  volt:'#ffd166', curr:'#ef476f', tMax:'#ff6b6b', tMin:'#4dabf7',
+  rpm:'#c77dff', torque:'#ff9e00',
+  tpFL:'#4cc9f0', tpFR:'#f9c74f', tpRL:'#90be6d', tpRR:'#f8961e',
+  dFL:'#ef476f', dFR:'#ffd166', dRL:'#06d6a0', dRR:'#118ab2', trunk:'#c77dff'
+};
+
+const FILES = { operation:[], energy:[], status:[] };
+
+const data = {
+  rows:[], min:0, max:0, gap:180, vins:new Set(), models:new Set(), sessions:[], fileInfo:{}
+};
+
+const state = {
+  tab:'dash', range:[0,0], charts:new Map(), built:false, drag:null, compress:true
+};
+
+/* ================= 多语言 ================= */
+const LOCALE = { zh:'zh-CN', en:'en-US', fr:'fr-FR' };
+const I18N = {
+  zh:{
+    appTitle:'小鹏行车数据看板', metaWaiting:'等待导入数据…', importData:'导入新数据',
+    landingTitle:'把行车数据拖进来',
+    landingDesc:'选择或拖入车辆导出的三个 CSV：驾驶操作、三电能量、车身状态。数据只在你的浏览器本地解析，不会上传。',
+    dropTitle:'拖拽 CSV 到这里', dropSub:'或点击下方按钮选择文件', pickFiles:'选择 CSV 文件',
+    hintName:'文件名包含 <code>operation</code> / <code>power_energy</code> / <code>status</code> 会自动识别，<br>主要看 <code>vin</code>、<code>timer</code> 等表头字段，不依赖文件名。',
+    privacyTitle:'你的数据全在本地', privacyDesc:'不会上传到任何服务器，也不会离开你的浏览器。',
+    downloadTitle:'还没有数据？', downloadDesc:'登录小鹏账户下载你的行车数据：',
+    localTitle:'想离线使用？', localDesc:'把这一页保存为 HTML 文件，双击即可在本地打开，不需要服务器或联网。',
+    timeRange:'时间范围', compressGaps:'压缩无数据空档',
+    overviewHint:'在下方拖动选择时段 · 拖两端调整范围 · 拖中间平移 · 双击恢复全部；图表默认压缩无数据的长间隔',
+    tabDash:'概览', tabDrive:'驾驶', tabEnergy:'能量', tabBody:'车身',
+    kDist:'行驶里程', kDriveTime:'行驶时长', kAvgSpeed:'平均车速', kMaxSpeed:'最高车速',
+    kNetEnergy:'驱动净能耗', kConsumption:'百公里电耗', kRegen:'回收电量', kCharged:'充电量',
+    kSoc:'SOC', kRange:'剩余续航', kBattTemp:'电池温度', kCoverage:'数据覆盖',
+    sTrips:'{n} 段行驶', sCoverage:'记录覆盖 {d}', sMovingOnly:'仅行驶时段',
+    sDischarge:'放电 {a} · 回收 {b}', sNetPerDist:'净能耗 / 里程', sChargeSessions:'{d} · {n} 次',
+    sSocChange:'变化 {v}%', sRangeChange:'变化 {v} km', sTempRange:'区间最高/最低', sSpan:'区间 {d}',
+    tSpeed:'车速', sSpeed:'车速', tSocRange:'电量 / 续航', sSoc:'SOC', sRange:'续航',
+    tPower:'电池功率 / 充电功率', sBattPower:'电池功率', sChgPower:'充电功率',
+    tHist:'行驶车速分布', noteMoving:'仅统计行驶时段',
+    tTemp:'电池温度', sTMax:'最高温度', sTMin:'最低温度',
+    tAccel:'加速度', sLong:'纵向', sLat:'横向',
+    tSteer:'方向盘转角', sSteer:'转角',
+    tPedal:'踏板', sAccPedal:'油门 %', sBrake:'刹车',
+    tGear:'挡位', sGear:'挡位', tOdo:'总里程', sOdo:'里程表',
+    tVoltCurr:'电池电压 / 电流', sVolt:'电压', sCurr:'电流',
+    tMotor:'电机转速 / 扭矩', sRpm:'转速', sTorque:'扭矩',
+    tDoors:'车门状态（开启区间）', lFL:'左前门', lFR:'右前门', lRL:'左后门', lRR:'右后门',
+    tTrunk:'尾门状态', lTrunk:'尾门',
+    tTpms:'胎压', lTpFL:'左前', lTpFR:'右前', lTpRL:'左后', lTpRR:'右后',
+    emptyRange:'当前时段无数据', hDuration:'行驶时长', open:'开启', closed:'关闭',
+    all:'全部', drive:'行驶', charge:'充电',
+    rows:'行', files:'个文件', points:'个时间点', notImported:'未导入', missing:'缺少 {list}',
+    vin:'VIN', model:'车型', merged:'合并结果', coverage:'覆盖',
+    infoHint:'已自动过滤 255 / 1023 / 701.25 等无效哨兵值；里程用速度积分计算；相邻记录间隔超过断档阈值（默认 3 分钟，稀疏数据会自动放宽）视为断档，不连线、不计入统计。所有解析都在本地浏览器完成。',
+    toastNoData:'没有解析到有效数据', toastChoose:'请选择 CSV 文件',
+    toastUnrecognized:'无法识别：{name}', toastNoUsable:'没有识别出可用的数据文件',
+    toastMissing:'缺少驾驶操作 / 三电能量文件', toastLoaded:'已载入 {n} 个文件',
+    toastParse:'解析失败：{msg}', langName:'语言',
+    typeOperation:'驾驶操作', typeEnergy:'三电能量', typeStatus:'车身状态'
+  },
+  en:{
+    appTitle:'XPENG Driving Dashboard', metaWaiting:'Waiting for data…', importData:'Import data',
+    landingTitle:'Drop your driving data here',
+    landingDesc:'Choose or drop the three CSV files exported by your vehicle: driving, energy and body status. Data is parsed only in your browser and is never uploaded.',
+    dropTitle:'Drag CSV files here', dropSub:'or use the button below', pickFiles:'Choose CSV files',
+    hintName:'File names containing <code>operation</code> / <code>power_energy</code> / <code>status</code> are detected automatically.<br>Detection uses headers such as <code>vin</code> and <code>timer</code>, not just the file name.',
+    privacyTitle:'Your data stays local', privacyDesc:'Nothing is uploaded to any server and nothing leaves your browser.',
+    downloadTitle:"Don't have your data yet?", downloadDesc:'Sign in to your XPENG account to download it:',
+    localTitle:'Want to use it offline?', localDesc:'Save this page as an HTML file and double-click it. No server or internet connection is required.',
+    timeRange:'Time range', compressGaps:'Compress gaps',
+    overviewHint:'Drag to select a period · drag the handles to adjust · drag the middle to move · double-click to reset; long gaps are compressed by default',
+    tabDash:'Overview', tabDrive:'Driving', tabEnergy:'Energy', tabBody:'Body',
+    kDist:'Distance', kDriveTime:'Driving time', kAvgSpeed:'Average speed', kMaxSpeed:'Max speed',
+    kNetEnergy:'Net energy', kConsumption:'Consumption', kRegen:'Regenerated', kCharged:'Charged',
+    kSoc:'SOC', kRange:'Remaining range', kBattTemp:'Battery temperature', kCoverage:'Data coverage',
+    sTrips:'{n} trips', sCoverage:'Covered {d}', sMovingOnly:'Moving time only',
+    sDischarge:'Discharge {a} · Regen {b}', sNetPerDist:'Net energy / distance', sChargeSessions:'{d} · {n} sessions',
+    sSocChange:'Change {v}%', sRangeChange:'Change {v} km', sTempRange:'Max / min in range', sSpan:'Span {d}',
+    tSpeed:'Speed', sSpeed:'Speed', tSocRange:'SOC / Range', sSoc:'SOC', sRange:'Range',
+    tPower:'Battery power / charging power', sBattPower:'Battery power', sChgPower:'Charging power',
+    tHist:'Speed distribution', noteMoving:'Moving time only',
+    tTemp:'Battery temperature', sTMax:'Max', sTMin:'Min',
+    tAccel:'Acceleration', sLong:'Longitudinal', sLat:'Lateral',
+    tSteer:'Steering angle', sSteer:'Angle',
+    tPedal:'Pedals', sAccPedal:'Accelerator %', sBrake:'Brake',
+    tGear:'Gear', sGear:'Gear', tOdo:'Odometer', sOdo:'Odometer',
+    tVoltCurr:'Battery voltage / current', sVolt:'Voltage', sCurr:'Current',
+    tMotor:'Motor speed / torque', sRpm:'Speed', sTorque:'Torque',
+    tDoors:'Door status (open intervals)', lFL:'Front left', lFR:'Front right', lRL:'Rear left', lRR:'Rear right',
+    tTrunk:'Trunk status', lTrunk:'Trunk',
+    tTpms:'Tire pressure', lTpFL:'Front left', lTpFR:'Front right', lTpRL:'Rear left', lTpRR:'Rear right',
+    emptyRange:'No data in this range', hDuration:'Moving time', open:'Open', closed:'Closed',
+    all:'All', drive:'Drive', charge:'Charge',
+    rows:'rows', files:'files', points:'points', notImported:'not imported', missing:'Missing: {list}',
+    vin:'VIN', model:'Model', merged:'Merged', coverage:'Coverage',
+    infoHint:'Sentinel values such as 255 / 1023 / 701.25 are filtered out; distance is integrated from speed; gaps longer than the adaptive threshold (3 minutes by default, relaxed for sparse data) break the line and are excluded from statistics. All parsing happens locally in your browser.',
+    toastNoData:'No valid data found', toastChoose:'Please choose CSV files',
+    toastUnrecognized:'Could not recognize: {name}', toastNoUsable:'No usable data files recognized',
+    toastMissing:'Missing driving / energy files', toastLoaded:'Loaded {n} files',
+    toastParse:'Parse failed: {msg}', langName:'Language',
+    typeOperation:'Driving', typeEnergy:'Energy', typeStatus:'Body status'
+  },
+  fr:{
+    appTitle:'Tableau de bord XPENG', metaWaiting:'En attente de données…', importData:'Importer des données',
+    landingTitle:'Déposez vos données de conduite ici',
+    landingDesc:"Sélectionnez ou déposez les trois fichiers CSV exportés par votre véhicule : conduite, énergie et carrosserie. Les données sont analysées uniquement dans votre navigateur et ne sont jamais envoyées.",
+    dropTitle:'Glissez les fichiers CSV ici', dropSub:'ou utilisez le bouton ci-dessous', pickFiles:'Choisir des fichiers CSV',
+    hintName:"Les noms contenant <code>operation</code> / <code>power_energy</code> / <code>status</code> sont détectés automatiquement.<br>La détection utilise les en-têtes comme <code>vin</code> et <code>timer</code>, pas seulement le nom du fichier.",
+    privacyTitle:'Vos données restent en local', privacyDesc:"Rien n'est envoyé à un serveur et rien ne quitte votre navigateur.",
+    downloadTitle:'Pas encore de données ?', downloadDesc:'Connectez-vous à votre compte XPENG pour les télécharger :',
+    localTitle:'Utiliser hors ligne ?', localDesc:"Enregistrez cette page en fichier HTML et ouvrez-la par double-clic. Aucun serveur ni connexion Internet n'est nécessaire.",
+    timeRange:'Période', compressGaps:'Compresser les lacunes',
+    overviewHint:"Faites glisser pour sélectionner une période · déplacez les poignées pour ajuster · faites glisser le milieu pour décaler · double-cliquez pour tout afficher ; les longues lacunes sont compressées par défaut",
+    tabDash:"Vue d'ensemble", tabDrive:'Conduite', tabEnergy:'Énergie', tabBody:'Carrosserie',
+    kDist:'Distance', kDriveTime:'Temps de conduite', kAvgSpeed:'Vitesse moyenne', kMaxSpeed:'Vitesse max',
+    kNetEnergy:'Énergie nette', kConsumption:'Consommation', kRegen:'Énergie récupérée', kCharged:'Énergie chargée',
+    kSoc:'SOC', kRange:'Autonomie restante', kBattTemp:'Température batterie', kCoverage:'Couverture des données',
+    sTrips:'{n} trajets', sCoverage:'Couvert {d}', sMovingOnly:'En mouvement uniquement',
+    sDischarge:'Décharge {a} · Récupération {b}', sNetPerDist:'Énergie nette / distance', sChargeSessions:'{d} · {n} sessions',
+    sSocChange:'Variation {v} %', sRangeChange:'Variation {v} km', sTempRange:'Max / min sur la période', sSpan:'Période {d}',
+    tSpeed:'Vitesse', sSpeed:'Vitesse', tSocRange:'SOC / Autonomie', sSoc:'SOC', sRange:'Autonomie',
+    tPower:'Puissance batterie / charge', sBattPower:'Puissance batterie', sChgPower:'Puissance de charge',
+    tHist:'Répartition des vitesses', noteMoving:'Temps en mouvement uniquement',
+    tTemp:'Température batterie', sTMax:'Max', sTMin:'Min',
+    tAccel:'Accélération', sLong:'Longitudinale', sLat:'Latérale',
+    tSteer:'Angle de volant', sSteer:'Angle',
+    tPedal:'Pédales', sAccPedal:'Accélérateur %', sBrake:'Frein',
+    tGear:'Rapport', sGear:'Rapport', tOdo:'Compteur kilométrique', sOdo:'Compteur',
+    tVoltCurr:'Tension / courant batterie', sVolt:'Tension', sCurr:'Courant',
+    tMotor:'Régime / couple moteur', sRpm:'Régime', sTorque:'Couple',
+    tDoors:"État des portes (intervalles d'ouverture)", lFL:'Avant gauche', lFR:'Avant droit', lRL:'Arrière gauche', lRR:'Arrière droit',
+    tTrunk:'État du coffre', lTrunk:'Coffre',
+    tTpms:'Pression des pneus', lTpFL:'Avant gauche', lTpFR:'Avant droit', lTpRL:'Arrière gauche', lTpRR:'Arrière droit',
+    emptyRange:'Aucune donnée sur cette période', hDuration:'Temps en mouvement', open:'Ouvert', closed:'Fermé',
+    all:'Tout', drive:'Trajet', charge:'Recharge',
+    rows:'lignes', files:'fichiers', points:'points', notImported:'non importé', missing:'Manquant : {list}',
+    vin:'VIN', model:'Modèle', merged:'Fusion', coverage:'Couverture',
+    infoHint:"Les valeurs sentinelles comme 255 / 1023 / 701,25 sont filtrées ; la distance est intégrée à partir de la vitesse ; un intervalle supérieur au seuil adaptatif (3 minutes par défaut, élargi pour les données éparses) coupe la courbe et est exclu des statistiques. Toutes les analyses sont effectuées localement dans le navigateur.",
+    toastNoData:"Aucune donnée valide n'a été trouvée", toastChoose:'Veuillez choisir des fichiers CSV',
+    toastUnrecognized:'Fichier non reconnu : {name}', toastNoUsable:"Aucun fichier de données utilisable n'a été reconnu",
+    toastMissing:'Fichiers conduite / énergie manquants', toastLoaded:'{n} fichiers chargés',
+    toastParse:"Échec de l'analyse : {msg}", langName:'Langue',
+    typeOperation:'Conduite', typeEnergy:'Énergie', typeStatus:'Carrosserie'
+  },
+};
+
+function detectLang(){
+  try{
+    const saved=localStorage.getItem('xpeng.lang');
+    if(saved && I18N[saved]) return saved;
+  }catch(e){}
+  const n=(navigator.language||'zh').toLowerCase();
+  if(n.indexOf('fr')===0) return 'fr';
+  if(n.indexOf('zh')===0) return 'zh';
+  return 'en';
+}
+let lang=detectLang();
+function tr(key,vars){
+  let s=(I18N[lang] && I18N[lang][key]!==undefined) ? I18N[lang][key] : I18N.zh[key];
+  if(s===undefined) s=key;
+  if(vars) for(const k in vars) s=s.split('{'+k+'}').join(String(vars[k]));
+  return s;
+}
+function applyStaticI18n(){
+  document.documentElement.lang = lang==='zh' ? 'zh-CN' : lang;
+  document.title=tr('appTitle');
+  document.querySelectorAll('[data-i18n]').forEach(el=>{ el.textContent=tr(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-html]').forEach(el=>{ el.innerHTML=tr(el.dataset.i18nHtml); });
+  const sel=document.getElementById('langSel'); if(sel) sel.value=lang;
+}
+function rebuildCharts(){
+  const hidden=[];
+  for(const [id,ch] of state.charts) for(const k of ch.hidden) hidden.push(id+'|'+k);
+  state.charts.clear(); state.built=false;
+  for(const p of ['dash','drive','energy','body']){
+    const el=document.getElementById('page-'+p); if(el) el.innerHTML='';
+  }
+  buildCharts();
+  for(const pair of hidden){
+    const i=pair.indexOf('|');
+    const ch=state.charts.get(pair.slice(0,i));
+    if(ch) ch.hidden.add(pair.slice(i+1));
+  }
+  for(const ch of state.charts.values()){
+    ch.card.querySelectorAll('.lg').forEach(b=>{
+      if(b.dataset.key) b.classList.toggle('off', ch.hidden.has(b.dataset.key));
+    });
+  }
+}
+function setLang(l){
+  if(!I18N[l] || l===lang) return;
+  lang=l;
+  try{ localStorage.setItem('xpeng.lang', l); }catch(e){}
+  applyStaticI18n();
+  if(data.rows.length){
+    rebuildCharts();
+    updateMeta(); updateFileChips(); renderDataInfo();
+    buildQuickJumps(); updateRangeLabel();
+    renderOverview(); renderActivePage();
+  } else {
+    updateFileChips();
+  }
+}
+
+
+/* ================= 小工具 ================= */
+const $ = s => document.querySelector(s);
+const pad2 = n => String(n).padStart(2,'0');
+
+function fmtFull(t){
+  const d = new Date(t*1000);
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+function fmtHM(t){
+  const d = new Date(t*1000);
+  return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function fmtDay(t){
+  const d = new Date(t*1000);
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+}
+function fmtInt(n){ return Number(n).toLocaleString(LOCALE[lang]); }
+function fmtDec(v,d){ return Number(v.toFixed(d)).toLocaleString(LOCALE[lang], {maximumFractionDigits:d}); }
+function fmtDur(sec){
+  if(!isFinite(sec) || sec < 0) return '—';
+  const s = Math.round(sec);
+  if(lang==='zh'){
+    if(s < 60) return `${s}秒`;
+    const totalMin = Math.round(s/60);
+    const d = Math.floor(totalMin/1440);
+    const h = Math.floor(totalMin%1440/60);
+    const m = totalMin%60;
+    if(d > 0) return `${d}天${h}小时`;
+    if(h > 0) return `${h}小时${m}分`;
+    return `${m}分`;
+  }
+  if(lang==='fr'){
+    if(s < 60) return `${s} s`;
+    const totalMin = Math.round(s/60);
+    const d = Math.floor(totalMin/1440);
+    const h = Math.floor(totalMin%1440/60);
+    const m = totalMin%60;
+    if(d > 0) return `${d} j ${h} h`;
+    if(h > 0) return `${h} h ${m} min`;
+    return `${m} min`;
+  }
+  if(s < 60) return `${s}s`;
+  const totalMin = Math.round(s/60);
+  const d = Math.floor(totalMin/1440);
+  const h = Math.floor(totalMin%1440/60);
+  const m = totalMin%60;
+  if(d > 0) return `${d}d ${h}h`;
+  if(h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+function fmtVal(v){
+  if(v === null || v === undefined || !isFinite(v)) return '—';
+  const a = Math.abs(v);
+  const d = a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3;
+  return Number(v.toFixed(d)).toLocaleString(LOCALE[lang], {maximumFractionDigits:d});
+}
+function fmtAxis(v, step){
+  const a = Math.abs(v);
+  if(step !== undefined && step > 0){
+    if(step < 0.01) return fmtDec(v,3);
+    if(step < 0.1) return fmtDec(v,2);
+    if(step < 1) return fmtDec(v,1);
+    if(step < 5) return fmtDec(v,1);
+  }
+  if(a >= 1e6) return (v/1e6).toFixed(1)+'M';
+  if(a >= 1000) return fmtInt(v);
+  if(a >= 100) return fmtInt(v);
+  if(a >= 10) return fmtInt(v);
+  if(a >= 1) return fmtDec(v,1);
+  if(a === 0) return '0';
+  return fmtDec(v,2);
+}
+function rgba(hex,a){
+  const n = parseInt(hex.slice(1),16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+function clamp(v,a,b){ return v<a?a:v>b?b:v; }
+
+function lowerBound(rows,t){
+  let lo=0, hi=rows.length;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(rows[mid].t < t) lo=mid+1; else hi=mid; }
+  return lo;
+}
+function upperBound(rows,t){
+  let lo=0, hi=rows.length;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(rows[mid].t <= t) lo=mid+1; else hi=mid; }
+  return lo;
+}
+function nearestIndex(t){
+  const rows=data.rows;
+  if(!rows.length) return -1;
+  let i=lowerBound(rows,t);
+  if(i>=rows.length) return rows.length-1;
+  if(i>0 && Math.abs(rows[i-1].t-t) < Math.abs(rows[i].t-t)) i--;
+  return i;
+}
+
+function toast(msg){
+  const el=$('#toast');
+  el.textContent=msg; el.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t=setTimeout(()=>el.classList.remove('on'),2600);
+}
+function showLoading(on){ $('#loading').classList.toggle('on', on); }
+
+/* ================= CSV 解析 ================= */
+function parseCSV(text){
+  if(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  // 自动识别分隔符（逗号 / 分号 / 制表符）
+  const nl=text.indexOf('\n');
+  const head=nl>=0 ? text.slice(0,nl) : text;
+  let delim=',';
+  const counts={ ',':(head.match(/,/g)||[]).length, ';':(head.match(/;/g)||[]).length, '\t':(head.match(/\t/g)||[]).length };
+  for(const d of [';','\t']) if(counts[d]>counts[delim]) delim=d;
+  const rows=[]; let row=[], field='', inQ=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(inQ){
+      if(ch === '"'){
+        if(text[i+1] === '"'){ field+='"'; i++; }
+        else inQ=false;
+      } else field+=ch;
+    } else {
+      if(ch === '"') inQ=true;
+      else if(ch === delim){ row.push(field); field=''; }
+      else if(ch === '\n'){ row.push(field); rows.push(row); row=[]; field=''; }
+      else if(ch === '\r'){ /* skip */ }
+      else field+=ch;
+    }
+  }
+  if(field.length || row.length){ row.push(field); rows.push(row); }
+  if(!rows.length) return [];
+  const header=rows[0].map(h=>h.trim());
+  const out=[];
+  for(let i=1;i<rows.length;i++){
+    const r=rows[i];
+    if(r.length===1 && r[0]==='') continue;
+    const o={};
+    for(let j=0;j<header.length;j++) o[header[j]] = r[j] === undefined ? '' : r[j];
+    out.push(o);
+  }
+  return out;
+}
+
+/* ================= 通用字段识别（兼容不同车型 / 不同表头） ================= */
+const TIME_ALIASES=['timer','timestamp','time','ts','collect_time','collecttime','datetime','date_time','log_time','logtime','event_time','eventtime','gps_time','gpstime','record_time','recordtime'];
+const TIME_PATTERNS=[/^timer$/i,/^time(stamp)?$/i,/time.?stamp/i,/^ts([(_].*)?$/i,/date.?time/i,/collect.?time/i,/log.?time/i,/event.?time/i,/record.?time/i,/^time$/i,/时间/i];
+const VIN_ALIASES=['vin','vehicle_vin','veh_vin','vinnum','vin_code','vehicleidentificationnumber'];
+const VIN_PATTERNS=[/(^|_)vin($|_)/i,/vehicle.*vin/i];
+const MODEL_ALIASES=['vmodel','vehicle_model','vehmodel','model','cartype','car_type','vehicletype','vehicle_type'];
+const MODEL_PATTERNS=[/(^|_)model($|_)/i,/car.?type/i];
+
+function normKey(s){ return String(s||'').toLowerCase().replace(/[\s_\-./]/g,''); }
+function findColIn(header, aliases, patterns, used){
+  const map=new Map(header.map(h=>[normKey(h),h]));
+  for(const a of aliases){
+    const h=map.get(normKey(a));
+    if(h && !used.has(h)) return h;
+  }
+  for(const p of patterns){
+    for(const h of header){ if(!used.has(h) && p.test(h)) return h; }
+  }
+  return null;
+}
+
+const FIELD_ALIASES={
+  operation:{
+    speed:[['esp_vehspd','vehspd','vehicle_speed','vehiclespeed','gps_vehspd','can_vehspd','speed','veh_speed'],[/vehicle.*speed/i,/veh.*spd/i,/^speed$/i,/车速/]],
+    longAcc:[['esp_vehlongaccel','vehlongaccel','long_accel','longitudinal_acceleration'],[/long.*acc/i,/accel.*long/i,/纵向/]],
+    latAcc:[['esp_vehlateralaccel','vehlateralaccel','lat_accel','lateral_acceleration'],[/lat.*acc/i,/lateral.*acc/i,/横向/]],
+    odo:[['cdcu_totalodometer','totalodometer','odometer','total_odo','odo','mileage'],[/odometer/i,/total.*odo/i,/^odo$/i,/里程/]],
+    steerSpd:[['eps_steeringanglespd','steeringanglespeed','steering_angle_speed'],[/steer.*spd/i,/steer.*speed/i,/转角速度/]],
+    steer:[['eps_steeringangle','steeringangle','steering_angle','steer_angle','steeringwheelangle'],[/steer.*angle/i,/steering.*angle/i,/方向盘.*角/i]],
+    accPedal:[['ldcu_accpedalsig','accpedal','acc_pedal','acceleratorpedal','accelerator_pedal'],[/acc.*pedal/i,/accelerator/i,/油门/]],
+    brake:[['ldcu_brkpedalst','brkpedalst','brakepedal','brake_pedal','brakestatus','brake_status'],[/brk.*pedal/i,/brake.*pedal/i,/brake.*status/i,/刹车/]],
+    gear:[['ldcu_currentgearlev','currentgear','gear','gearposition','gear_position'],[/gear/i,/挡位/]]
+  },
+  energy:{
+    rpm:[['ipur_actrotspd','ipuf_actrotspd','motor_speed','motorrpm','rotspd','rpm'],[/rot.*spd/i,/motor.*spd/i,/rpm/i,/转速/]],
+    torque:[['ipur_acttorq','ipuf_acttorq','motor_torque','torque'],[/torq/i,/扭矩/]],
+    volt:[['bms_battvolt','battvolt','battery_voltage','packvoltage','pack_voltage','hvvolt'],[/batt.*volt/i,/battery.*volt/i,/pack.*volt/i,/电压/]],
+    curr:[['bms_battcurr','battcurr','battery_current','packcurrent','pack_current','hvcurrent'],[/batt.*curr/i,/battery.*curr/i,/pack.*curr/i,/电流/]],
+    chrgPwr:[['ldcu_chrgpwr','chrgpwr','chargepower','charge_power','chargingpower','charging_power'],[/chg.*pwr/i,/charg.*power/i,/充电.*功率/i]],
+    power:[['bms_battpwr','battpower','battery_power','packpower','pack_power'],[/batt.*pwr/i,/battery.*power/i]],
+    soc:[['ldcu_bms_soc_disp','bms_soc','soc','stateofcharge','state_of_charge','battery_soc','batt_soc','battlevel'],[/soc/i,/state.*of.*charge/i,/battery.*level/i,/电量/]],
+    tMax:[['bms_batttempmax_gb','bms_batttempmax','batttempmax','battery_temp_max','batt_temp_max'],[/temp.*max/i,/最高温度/]],
+    tMin:[['bms_batttempmin_gb','bms_batttempmin','batttempmin','battery_temp_min','batt_temp_min'],[/temp.*min/i,/最低温度/]],
+    range:[['ldcu_dstbatdisp_dynamic','dstbatdisp','remainingrange','remaining_range','range','battery_range','cruiserange'],[/dstbat/i,/remaining.*range/i,/^range$/i,/续航/]]
+  },
+  status:{
+    dFL:[['ldcu_driverdoorajarst','driverdoorajarst','driver_door','frontleftdoor','fl_door'],[/driver.*door/i,/front.*left.*door/i,/左前门/]],
+    dFR:[['rdcu_psngrdoorajarst','psngrdoorajarst','passengerdoor','frontrightdoor','fr_door'],[/passenger.*door/i,/front.*right.*door/i,/右前门/]],
+    dRL:[['ldcu_rldoorajarst','rldoorajarst','rearleftdoor','rl_door'],[/rear.*left.*door/i,/左后门/]],
+    dRR:[['rdcu_rrdoorajarst','rrdoorajarst','rearrightdoor','rr_door'],[/rear.*right.*door/i,/右后门/]],
+    trunk:[['rdm_tropenersts','trunkopenersts','trunkstatus','trunk_status','tailgate','trunk'],[/trunk/i,/tailgate/i,/尾门/]],
+    tpFL:[['ldcu_tpmsprfl','tpmsprfl','tirepressurefl','tyre_pressure_fl','tpms_fl'],[/tpms.*fl/i,/(tire|tyre).*(fl|front.*left)/i,/左前/]],
+    tpFR:[['ldcu_tpmsprfr','tpmsprfr','tirepressurefr','tyre_pressure_fr','tpms_fr'],[/tpms.*fr/i,/(tire|tyre).*(fr|front.*right)/i,/右前/]],
+    tpRL:[['ldcu_tpmsprrl','tpmsprrl','tirepressurerl','tyre_pressure_rl','tpms_rl'],[/tpms.*rl/i,/(tire|tyre).*(rl|rear.*left)/i,/左后/]],
+    tpRR:[['ldcu_tpmsprrr','tpmsprrr','tirepressurerr','tyre_pressure_rr','tpms_rr'],[/tpms.*rr/i,/(tire|tyre).*(rr|rear.*right)/i,/右后/]]
+  }
+};
+const RANGE={
+  speed:[0,300], longAcc:[-30,30], latAcc:[-30,30], odo:[0,2e6],
+  steer:[-1200,1200], steerSpd:[-2000,2000], accPedal:[0,100], brake:[0,100], gear:[0,10],
+  rpm:[0,30000], torque:[-2000,2000], volt:[0,1e6], curr:[-1e6,1e6], chrgPwr:[0,1e6], power:[-1e6,1e6],
+  soc:[0,100], tMax:[-60,150], tMin:[-60,150], range:[0,1500],
+  dFL:[0,9], dFR:[0,9], dRL:[0,9], dRR:[0,9], trunk:[0,9],
+  tpFL:[0,1000], tpFR:[0,1000], tpRL:[0,1000], tpRR:[0,1000]
+};
+const BIT={ operation:1, energy:2, status:4 };
+const BAD={
+  speed:[255], soc:[255], volt:[1023], curr:[1023], tMax:[215], tMin:[215], range:[1638.3],
+  tpFL:[701.25], tpFR:[701.25], tpRL:[701.25], tpRR:[701.25]
+};
+const ALL_KEYS=Object.keys(RANGE);
+
+function buildColMap(type, header){
+  const defs=FIELD_ALIASES[type]||{};
+  const used=new Set();
+  const out={};
+  for(const field of Object.keys(defs)){
+    const d=defs[field];
+    const col=findColIn(header, d[0]||[], d[1]||[], used);
+    if(col){ out[field]=col; used.add(col); }
+  }
+  return out;
+}
+
+function detectScales(rows, cols){
+  const samples={};
+  const step=Math.max(1,Math.floor(rows.length/500));
+  const keys=Object.keys(cols);
+  for(let i=0;i<rows.length;i+=step){
+    const src=rows[i];
+    for(const key of keys){
+      const raw=src[cols[key]];
+      if(raw===undefined || raw===null) continue;
+      const str=String(raw).trim();
+      if(!str) continue;
+      const n=Number(str);
+      if(!Number.isFinite(n)) continue;
+      const bad=BAD[key];
+      if(bad && bad.some(b=>Math.abs(n-b)<1e-6)) continue;
+      const r=RANGE[key];
+      if(r && (n<r[0] || n>r[1])) continue;
+      (samples[key] || (samples[key]=[])).push(n);
+    }
+  }
+  const median=a=>{ const b=a.slice().sort((x,y)=>x-y); return b[b.length>>1]; };
+  const maxOf=a=>a.reduce((m,v)=>v>m?v:m,-Infinity);
+  const maxAbs=a=>a.reduce((m,v)=>Math.max(m,Math.abs(v)),0);
+  const scales={};
+  for(const key of Object.keys(samples)){
+    const a=samples[key];
+    if(key==='soc'){ if(maxOf(a)>0.2 && maxOf(a)<=1.05) scales.soc=100; }
+    else if(key.indexOf('tp')===0){ const m=median(a); if(m<10) scales[key]=100; else if(m<60) scales[key]=6.89476; }
+    else if(key==='volt'){ if(median(a)>5000) scales.volt=0.001; }
+    else if(key==='curr'){ if(maxAbs(a)>5000) scales.curr=0.001; }
+    else if(key==='chrgPwr' || key==='power'){ if(maxOf(a)>1000) scales[key]=0.001; }
+  }
+  return scales;
+}
+
+function analyzeFile(name, rows){
+  if(!rows || !rows.length) return null;
+  const header=Object.keys(rows[0]||{});
+  if(!header.length) return null;
+  const timeCol=findColIn(header,TIME_ALIASES,TIME_PATTERNS,new Set());
+  if(!timeCol) return null;
+  const vinCol=findColIn(header,VIN_ALIASES,VIN_PATTERNS,new Set());
+  const modelCol=findColIn(header,MODEL_ALIASES,MODEL_PATTERNS,new Set());
+  const types=[];
+  for(const type of TYPES){
+    const cols=buildColMap(type,header);
+    if(Object.keys(cols).length) types.push({type,cols,scales:detectScales(rows,cols)});
+  }
+  if(!types.length) return null;
+  return {name,rows,timeCol,vinCol,modelCol,types};
+}
+
+function toTime(raw){
+  if(raw===null || raw===undefined) return NaN;
+  const str=String(raw).trim();
+  if(!str) return NaN;
+  if(/^-?\d{10,19}(\.\d+)?$/.test(str)){
+    let n=Number(str);
+    if(n>=1e17) n/=1e9;
+    else if(n>=1e14) n/=1e6;
+    else if(n>=1e11) n/=1e3;
+    return Math.round(n);
+  }
+  const iso=str.replace(' ','T');
+  let d=new Date(iso);
+  if(!isFinite(d.getTime()) && /^\d{2}\.\d{2}\.\d{4}/.test(str)){
+    const m=str.match(/^(\d{2})\.(\d{2})\.(\d{4})(.*)$/);
+    d=new Date(m[3]+'-'+m[2]+'-'+m[1]+(m[4]||''));
+  }
+  return isFinite(d.getTime()) ? Math.round(d.getTime()/1000) : NaN;
+}
+
+function readNum(src, col, key, row, scales){
+  const raw=src[col];
+  if(raw===undefined || raw===null){ row[key]=null; return; }
+  const str=String(raw).trim();
+  if(str==='' || str==='-' || str==='--' || /^n\/?a$/i.test(str) || /^null$/i.test(str)){ row[key]=null; return; }
+  let n=Number(str);
+  if(!Number.isFinite(n) && /^-?\d+,\d+$/.test(str)) n=Number(str.replace(',','.'));
+  if(!Number.isFinite(n) && key==='gear'){
+    const g=str.toUpperCase();
+    const map={P:0,R:1,N:2,D:3,S:4,E:5,B:6};
+    if(g in map) n=map[g];
+    else if(/^D\d+$/.test(g)) n=3;
+    else if(/^[1-9]$/.test(g)) n=Number(g);
+  }
+  if(!Number.isFinite(n)){ row[key]=null; return; }
+  const bad=BAD[key];
+  if(bad && bad.some(b=>Math.abs(n-b)<1e-6)){ row[key]=null; return; }
+  const sc=scales && scales[key];
+  if(sc) n*=sc;
+  const r=RANGE[key];
+  row[key]=(!r || (n>=r[0] && n<=r[1])) ? n : null;
+}
+
+function computeGap(rows){
+  if(rows.length<2) return 180;
+  const ds=[];
+  const step=Math.max(1,Math.floor(rows.length/8000));
+  for(let i=step;i<rows.length;i+=step){
+    const d=rows[i].t-rows[i-step].t;
+    if(d>0 && d<=7200) ds.push(d/step);
+  }
+  if(!ds.length) return 180;
+  ds.sort((a,b)=>a-b);
+  const med=ds[ds.length>>1];
+  return clamp(Math.round(Math.max(180, med*6)),180,1800);
+}
+
+function fillGaps(rows, limit){
+  for(let i=1;i<rows.length;i++){
+    if(rows[i].t-rows[i-1].t>limit) continue;
+    for(const k of ALL_KEYS){
+      if((rows[i][k]===null || rows[i][k]===undefined) && rows[i-1][k]!==null && rows[i-1][k]!==undefined){
+        rows[i][k]=rows[i-1][k];
+      }
+    }
+  }
+}
+
+function buildData(){
+  const map=new Map();
+  data.vins.clear(); data.models.clear();
+
+  for(const type of TYPES){
+    for(const f of FILES[type]){
+      for(const src of f.rows){
+        const tt=toTime(src[f.timeCol]);
+        if(!Number.isFinite(tt) || tt<1e9) continue;
+        let row=map.get(tt);
+        if(!row){ row={ t:tt, mask:0 }; map.set(tt,row); }
+        for(const [key,col] of Object.entries(f.cols)) readNum(src,col,key,row,f.scales);
+        row.mask |= BIT[type];
+        if(f.vinCol){
+          const v=String(src[f.vinCol]===undefined||src[f.vinCol]===null?'':src[f.vinCol]).trim();
+          if(v && v!=='null' && v!=='NULL') data.vins.add(v);
+        }
+        if(f.modelCol){
+          const v=String(src[f.modelCol]===undefined||src[f.modelCol]===null?'':src[f.modelCol]).trim();
+          if(v && v!=='null' && v!=='NULL') data.models.add(v);
+        }
+      }
+    }
+  }
+
+  const rows=[...map.values()].sort((a,b)=>a.t-b.t);
+  data.rows=rows;
+  data.min=rows.length?rows[0].t:0;
+  data.max=rows.length?rows[rows.length-1].t:0;
+  data.gap=computeGap(rows);
+  fillGaps(rows,data.gap);
+  for(const r of rows){
+    if(r.power===null || r.power===undefined){
+      if(r.volt!==null && r.volt!==undefined && r.curr!==null && r.curr!==undefined){
+        const p=r.volt*r.curr/1000;
+        if(p>=-400 && p<=400) r.power=p;
+      }
+    }
+  }
+  data.fileInfo={};
+  for(const k of TYPES){
+    const list=FILES[k];
+    if(list && list.length){
+      data.fileInfo[k]={ names:list.map(f=>f.name), n:list.reduce((a,f)=>a+f.rows.length,0) };
+    }
+  }
+  data.sessions=[];
+  let sess=null, prevT=null;
+  for(const r of rows){
+    if(!sess || r.t-prevT>data.gap){ sess={a:r.t,b:r.t}; data.sessions.push(sess); }
+    sess.b=r.t; prevT=r.t;
+  }
+}
+
+/* ================= 时间刻度 ================= */
+function niceNum(x, round){
+  const exp=Math.floor(Math.log10(x));
+  const f=x/Math.pow(10,exp);
+  let nf;
+  if(round){ nf = f<1.5?1 : f<3?2 : f<7?5 : 10; }
+  else { nf = f<=1?1 : f<=2?2 : f<=5?5 : 10; }
+  return nf*Math.pow(10,exp);
+}
+function axisTicks(min,max,count){
+  if(!isFinite(min) || !isFinite(max)) return {ticks:[0,1]};
+  if(max-min < 1e-9){ const d=Math.max(1,Math.abs(max)*0.1); min-=d; max+=d; }
+  const step=niceNum((max-min)/(count||4), true);
+  const start=Math.ceil(min/step)*step;
+  const ticks=[];
+  for(let k=0;;k++){
+    const v=start+k*step;
+    if(v>max+step*1e-6) break;
+    ticks.push(Math.abs(v)<step*1e-9?0:v);
+  }
+  return {ticks,step};
+}
+const TSTEPS=[5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,604800,1209600];
+function timeTicks(t0,t1,count){
+  const span=t1-t0;
+  let step=TSTEPS[TSTEPS.length-1];
+  for(const s of TSTEPS){ if(span/s <= count){ step=s; break; } }
+  let start;
+  if(step>=86400){
+    const d=new Date(t0*1000); d.setHours(0,0,0,0);
+    start=d.getTime()/1000;
+    while(start < t0) start+=step;
+  } else {
+    start=Math.ceil(t0/step)*step;
+  }
+  const ticks=[];
+  for(let t=start;t<=t1;t+=step) ticks.push(t);
+  return {ticks,step};
+}
+function fmtTimeTick(t, span){
+  const d=new Date(t*1000);
+  if(span<=6*3600) return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if(span<=2*86400) return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+}
+
+/* ================= 图表配置 ================= */
+function chartSpecs(){
+  const socSeries=[
+    {key:'soc',label:tr('sSoc'),unit:'%',color:C.soc},
+    {key:'range',label:tr('sRange'),unit:'km',color:C.range,axis:'right'}
+  ];
+  return {
+    dash:[
+      {id:'d-speed', title:tr('tSpeed'), unit:'km/h', h:200, series:[{key:'speed',label:tr('sSpeed'),color:C.speed,area:true}]},
+      {id:'d-soc', title:tr('tSocRange'), h:200, left:{min:0,max:100}, series:socSeries.map(s=>({...s}))},
+      {id:'d-power', title:tr('tPower'), unit:'kW', h:200, series:[
+        {key:'power',label:tr('sBattPower'),color:C.power,area:true},
+        {key:'chrgPwr',label:tr('sChgPower'),color:C.charge}]},
+      {id:'d-hist', type:'bar', title:tr('tHist'), h:200},
+      {id:'d-temp', title:tr('tTemp'), unit:'°C', h:200, series:[
+        {key:'tMax',label:tr('sTMax'),color:C.tMax},
+        {key:'tMin',label:tr('sTMin'),color:C.tMin}]}
+    ],
+    drive:[
+      {id:'v-speed', title:tr('tSpeed'), unit:'km/h', h:210, series:[{key:'speed',label:tr('sSpeed'),color:C.speed,area:true}]},
+      {id:'v-accel', title:tr('tAccel'), unit:'m/s²', h:210, series:[
+        {key:'longAcc',label:tr('sLong'),color:C.longAcc},
+        {key:'latAcc',label:tr('sLat'),color:C.latAcc}]},
+      {id:'v-steer', title:tr('tSteer'), unit:'°', h:210, series:[{key:'steer',label:tr('sSteer'),color:C.steer}]},
+      {id:'v-pedal', title:tr('tPedal'), h:210, series:[
+        {key:'accPedal',label:tr('sAccPedal'),color:C.accPedal,area:true},
+        {key:'brake',label:tr('sBrake'),color:C.brake,axis:'right'}]},
+      {id:'v-gear', title:tr('tGear'), h:170, left:{min:0,max:9}, series:[{key:'gear',label:tr('sGear'),color:C.gear,step:true}]},
+      {id:'v-odo', title:tr('tOdo'), unit:'km', h:180, series:[{key:'odo',label:tr('sOdo'),color:C.odo,step:true}]}
+    ],
+    energy:[
+      {id:'e-soc', title:tr('tSocRange'), h:210, left:{min:0,max:100}, series:socSeries.map(s=>({...s}))},
+      {id:'e-volt', title:tr('tVoltCurr'), h:210, series:[
+        {key:'volt',label:tr('sVolt'),unit:'V',color:C.volt},
+        {key:'curr',label:tr('sCurr'),unit:'A',color:C.curr,axis:'right'}]},
+      {id:'e-power', title:tr('tPower'), unit:'kW', h:210, series:[
+        {key:'power',label:tr('sBattPower'),color:C.power,area:true},
+        {key:'chrgPwr',label:tr('sChgPower'),color:C.charge}]},
+      {id:'e-temp', title:tr('tTemp'), unit:'°C', h:210, series:[
+        {key:'tMax',label:tr('sTMax'),color:C.tMax},
+        {key:'tMin',label:tr('sTMin'),color:C.tMin}]},
+      {id:'e-motor', title:tr('tMotor'), h:210, series:[
+        {key:'rpm',label:tr('sRpm'),unit:'rpm',color:C.rpm,axis:'right'},
+        {key:'torque',label:tr('sTorque'),unit:'N·m',color:C.torque}]}
+    ],
+    body:[
+      {id:'b-doors', type:'bands', title:tr('tDoors'), h:190, lanes:[
+        {key:'dFL',label:tr('lFL'),color:C.dFL},
+        {key:'dFR',label:tr('lFR'),color:C.dFR},
+        {key:'dRL',label:tr('lRL'),color:C.dRL},
+        {key:'dRR',label:tr('lRR'),color:C.dRR}]},
+      {id:'b-trunk', type:'bands', title:tr('tTrunk'), h:110, lanes:[{key:'trunk',label:tr('lTrunk'),color:C.trunk}]},
+      {id:'b-tpms', title:tr('tTpms'), unit:'kPa', h:200, series:[
+        {key:'tpFL',label:tr('lTpFL'),color:C.tpFL},
+        {key:'tpFR',label:tr('lTpFR'),color:C.tpFR},
+        {key:'tpRL',label:tr('lTpRL'),color:C.tpRL},
+        {key:'tpRR',label:tr('lTpRR'),color:C.tpRR}]}
+    ]
+  };
+}
+
+function makeCard(spec){
+  const card=document.createElement('div');
+  card.className='card'+(spec.wide?' wide':'');
+  const head=document.createElement('div');
+  head.className='card-head';
+  const title=document.createElement('div');
+  title.className='card-title';
+  title.innerHTML=spec.title + (spec.unit?`<span class="unit">${spec.unit}</span>`:'');
+  head.appendChild(title);
+
+  const wrap=document.createElement('div');
+  wrap.className='chart-wrap';
+  wrap.style.height=(spec.h||200)+'px';
+  const base=document.createElement('canvas'); base.className='base';
+  const overlay=document.createElement('canvas'); overlay.className='overlay';
+  const empty=document.createElement('div'); empty.className='empty'; empty.textContent=tr('emptyRange'); empty.hidden=true;
+  wrap.append(base,overlay,empty);
+  card.append(head,wrap);
+
+  const ch={spec,card,base,overlay,empty,hidden:new Set(),geo:null};
+
+  const items = spec.type==='bands' ? spec.lanes : (spec.type==='bar'? [] : spec.series);
+  if(items.length){
+    const legend=document.createElement('div'); legend.className='legend';
+    for(const s of items){
+      const b=document.createElement('button'); b.type='button'; b.className='lg'; b.dataset.key=s.key;
+      b.innerHTML=`<i style="background:${s.color}"></i>${s.label}`;
+      b.addEventListener('click',()=>{
+        if(ch.hidden.has(s.key)) ch.hidden.delete(s.key); else ch.hidden.add(s.key);
+        b.classList.toggle('off');
+        renderChart(ch);
+      });
+      legend.appendChild(b);
+    }
+    head.appendChild(legend);
+  }
+  if(spec.type==='bar'){
+    const note=document.createElement('span'); note.className='note'; note.textContent=tr('noteMoving');
+    title.appendChild(note);
+  }
+
+  overlay.addEventListener('pointermove',e=>onHover(ch,e));
+  overlay.addEventListener('pointerleave',()=>clearOverlay(ch));
+
+  state.charts.set(spec.id,ch);
+  return card;
+}
+
+function buildCharts(){
+  if(state.built) return;
+  const specs=chartSpecs();
+  for(const [page,list] of Object.entries(specs)){
+    const host=document.getElementById('page-'+page);
+    if(!host) continue;
+    for(const spec of list){
+      spec.page=page;
+      host.appendChild(makeCard(spec));
+    }
+    if(page==='dash'){
+      const info=document.createElement('div');
+      info.className='card wide info-card';
+      info.id='dataInfo';
+      host.appendChild(info);
+    }
+  }
+  state.built=true;
+}
+
+function setupCanvas(ch){
+  const wrap=ch.base.parentElement;
+  const W=wrap.clientWidth, H=wrap.clientHeight;
+  if(W<24 || H<24) return null;
+  const dpr=Math.min(2, window.devicePixelRatio||1);
+  for(const c of [ch.base,ch.overlay]){
+    c.width=Math.round(W*dpr); c.height=Math.round(H*dpr);
+    c.style.width=W+'px'; c.style.height=H+'px';
+  }
+  const ctx=ch.base.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  const octx=ch.overlay.getContext('2d');
+  octx.setTransform(dpr,0,0,dpr,0,0);
+  octx.clearRect(0,0,W,H);
+  return {W,H,dpr,ctx,octx};
+}
+
+function padRange(mn,mx){
+  if(!isFinite(mn)||!isFinite(mx)) return [0,1];
+  if(mx-mn < 1e-9){ const d=Math.max(1,Math.abs(mx)*0.1); return [mn-d,mx+d]; }
+  const p=(mx-mn)*0.08;
+  return [mn-p,mx+p];
+}
+
+function renderChart(ch){
+  if(!data.rows.length) return;
+  if(ch.spec.type==='bar') renderBar(ch);
+  else if(ch.spec.type==='bands') renderBands(ch);
+  else renderLine(ch);
+}
+
+/* ================= 时间轴映射（可选压缩空档） ================= */
+function fmtMapLabel(t,span){
+  const d=new Date(t*1000);
+  if(span>2*86400) return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+  if(span>8*3600) return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function buildXMap(t0,t1,w,padL){
+  const rows=data.rows;
+  const i0=lowerBound(rows,t0), i1=upperBound(rows,t1);
+  const span=Math.max(1e-9,t1-t0);
+
+  if(!state.compress || i1<=i0){
+    const tt=timeTicks(t0,t1,6);
+    return {
+      X:t=>padL+(t-t0)/span*w,
+      inverse:x=>t0+clamp((x-padL)/w,0,1)*span,
+      ticks:tt.ticks.map(t=>({x:padL+(t-t0)/span*w,t,label:fmtTimeTick(t,span)})),
+      gaps:[], compressed:false
+    };
+  }
+
+  const sess=[];
+  let a=null,b=null,prev=null;
+  for(let i=i0;i<i1;i++){
+    const t=rows[i].t;
+    const lim=data.gap||GAP;
+    if(prev!==null && t-prev>lim){ if(a!==null) sess.push({a,b}); a=t; }
+    if(a===null) a=t;
+    b=t; prev=t;
+  }
+  if(a!==null) sess.push({a,b});
+  if(!sess.length){
+    return {X:t=>padL, inverse:()=>t0, ticks:[], gaps:[], compressed:true};
+  }
+
+  const gapPx=sess.length>1?clamp(w*0.012,4,16):0;
+  const avail=Math.max(1,w-gapPx*(sess.length-1));
+  const durs=sess.map(x=>Math.max(1,x.b-x.a));
+  const total=durs.reduce((x,y)=>x+y,0);
+  let widths=durs.map(d=>Math.max(2,d/total*avail));
+  const sw=widths.reduce((x,y)=>x+y,0);
+  widths=widths.map(x=>x/sw*avail);
+
+  let cx=padL;
+  sess.forEach((x,i)=>{ x.x0=cx; x.x1=cx+widths[i]; cx+=widths[i]+gapPx; });
+  const gaps=[];
+  for(let i=0;i<sess.length-1;i++) gaps.push({x0:sess[i].x1,x1:sess[i+1].x0});
+
+  const ticks=[]; let lastLabel=-1e9;
+  for(const x of sess){
+    const show=x.x0-lastLabel>=64;
+    if(show) lastLabel=x.x0;
+    ticks.push({x:x.x0,t:x.a,label:show?fmtMapLabel(x.a,span):null});
+    if(x.x1-x.x0>110){
+      const mid=(x.x0+x.x1)/2;
+      if(mid-lastLabel>=64){
+        ticks.push({x:mid,t:(x.a+x.b)/2,label:fmtMapLabel((x.a+x.b)/2,span)});
+        lastLabel=mid;
+      }
+    }
+  }
+
+  const X=t=>{
+    let lo=0,hi=sess.length-1;
+    while(lo<hi){ const mid=(lo+hi)>>1; if(sess[mid].b<t) lo=mid+1; else hi=mid; }
+    const x=sess[lo];
+    if(t<=x.a) return x.x0;
+    if(t>=x.b) return x.x1;
+    return x.x0+(t-x.a)/Math.max(1e-9,x.b-x.a)*(x.x1-x.x0);
+  };
+  const inverse=x=>{
+    for(const s2 of sess){
+      if(x<=s2.x1+1e-6){
+        if(x<s2.x0) return s2.a;
+        return s2.a+(x-s2.x0)/Math.max(1e-9,s2.x1-s2.x0)*(s2.b-s2.a);
+      }
+    }
+    return sess[sess.length-1].b;
+  };
+  return {X,inverse,ticks,gaps,compressed:true,sessions:sess};
+}
+
+/* ================= 折线图 ================= */
+function renderLine(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const spec=ch.spec;
+
+  const [t0,t1]=state.range;
+  const i0=lowerBound(data.rows,t0);
+  const i1=upperBound(data.rows,t1)-1;
+  if(i1<=i0){ ch.empty.hidden=false; ch.geo=null; clearOverlay(ch); return; }
+  ch.empty.hidden=true;
+
+  const hasRight=spec.series.some(s=>s.axis==='right' && !ch.hidden.has(s.key));
+  const padL=46, padR=hasRight?54:18, padT=16, padB=24;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+
+  function extent(axis){
+    let mn=Infinity,mx=-Infinity;
+    const stride=Math.max(1,Math.floor((i1-i0+1)/4000));
+    for(let i=i0;i<=i1;i+=stride){
+      const r=data.rows[i];
+      for(const s of spec.series){
+        if(ch.hidden.has(s.key)) continue;
+        const isRight=s.axis==='right';
+        if(isRight !== (axis==='right')) continue;
+        const v=r[s.key];
+        if(v===null || v===undefined || !isFinite(v)) continue;
+        if(v<mn) mn=v; if(v>mx) mx=v;
+      }
+    }
+    if(mn===Infinity) return null;
+    return [mn,mx];
+  }
+
+  let le=extent('left')||[0,1];
+  if(spec.left){ if(spec.left.min!==undefined) le[0]=spec.left.min; if(spec.left.max!==undefined) le[1]=spec.left.max; }
+  else le=padRange(le[0],le[1]);
+
+  let re=null;
+  if(hasRight){
+    re=extent('right');
+    if(re){
+      if(spec.right){ if(spec.right.min!==undefined) re[0]=spec.right.min; if(spec.right.max!==undefined) re[1]=spec.right.max; }
+      else re=padRange(re[0],re[1]);
+    }
+  }
+
+  const map=buildXMap(t0,t1,w,padL);
+  const X=map.X;
+  const Y=(v,axis)=>{
+    const e=(axis==='right'&&re)?re:le;
+    return padT+h-(v-e[0])/(e[1]-e[0])*h;
+  };
+
+  const font='10px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+  ctx.font=font;
+  ctx.textBaseline='middle';
+
+  // 横向网格 + 左轴
+  const lt=axisTicks(le[0],le[1],4);
+  ctx.textAlign='right'; ctx.fillStyle='#7b8bb4'; ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.lineWidth=1;
+  for(const v of lt.ticks){
+    const y=Y(v,'left');
+    if(y<padT-1||y>padT+h+1) continue;
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+w,y); ctx.stroke();
+    ctx.fillText(fmtAxis(v,lt.step),padL-8,y);
+  }
+  // 右轴
+  if(re){
+    const rt=axisTicks(re[0],re[1],4);
+    ctx.textAlign='left'; ctx.fillStyle='#8f7f5e';
+    for(const v of rt.ticks){
+      const y=Y(v,'right');
+      if(y<padT-1||y>padT+h+1) continue;
+      ctx.fillText(fmtAxis(v,rt.step),padL+w+8,y);
+    }
+  }
+  // 时间轴（压缩模式下按连续记录段排布）
+  for(const g2 of map.gaps){
+    ctx.fillStyle='rgba(255,255,255,.02)';
+    ctx.fillRect(g2.x0,padT,Math.max(1,g2.x1-g2.x0),h);
+  }
+  ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='#6f7fa8';
+  for(const tk of map.ticks){
+    const x=tk.x;
+    if(x<padL-1||x>padL+w+1) continue;
+    ctx.strokeStyle='rgba(255,255,255,.04)';
+    ctx.beginPath(); ctx.moveTo(x,padT); ctx.lineTo(x,padT+h); ctx.stroke();
+    if(tk.label) ctx.fillText(tk.label,x,padT+h+7);
+  }
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(padL,padT,w,h); ctx.clip();
+
+  const maxPts=Math.max(360, Math.floor(w*1.5));
+  const stride=Math.max(1,Math.floor((i1-i0+1)/maxPts));
+  const idxs=[];
+  for(let i=i0;i<i1;i+=stride) idxs.push(i);
+  idxs.push(i1);
+  const lim=data.gap||GAP;
+
+  for(const s of spec.series){
+    if(ch.hidden.has(s.key)) continue;
+    const axis=s.axis==='right'?'right':'left';
+
+    if(s.step){
+      ctx.beginPath();
+      let prevV=null, prevX=null, prevT=null;
+      for(let i=i0;i<=i1;i++){
+        const r=data.rows[i];
+        if(prevT!==null && r.t-prevT>(data.gap||GAP) && prevV!==null){ ctx.lineTo(prevX,Y(prevV,axis)); prevV=null; }
+        const v=r[s.key];
+        if(v===null||v===undefined||!isFinite(v)){
+          if(prevV!==null){ ctx.lineTo(prevX,Y(prevV,axis)); prevV=null; }
+          prevT=r.t; continue;
+        }
+        const x=X(r.t);
+        if(prevV===null){ ctx.moveTo(x,Y(v,axis)); }
+        else if(v!==prevV){ ctx.lineTo(x,Y(prevV,axis)); ctx.lineTo(x,Y(v,axis)); }
+        prevV=v; prevX=x; prevT=r.t;
+      }
+      if(prevV!==null) ctx.lineTo(prevX,Y(prevV,axis));
+      ctx.strokeStyle=s.color; ctx.lineWidth=1.8; ctx.lineJoin='round'; ctx.stroke();
+      continue;
+    }
+
+    const segs=[]; let seg=[]; let prevT=null;
+    for(const i of idxs){
+      const r=data.rows[i];
+      const v=r[s.key];
+      if(v===null||v===undefined||!isFinite(v) || (prevT!==null && r.t-prevT>lim)){
+        if(seg.length){ segs.push(seg); seg=[]; }
+        prevT=r.t; continue;
+      }
+      seg.push([X(r.t),Y(v,axis)]);
+      prevT=r.t;
+    }
+    if(seg.length) segs.push(seg);
+
+    if(s.area){
+      for(const q of segs){
+        if(q.length<2) continue;
+        const grad=ctx.createLinearGradient(0,padT,0,padT+h);
+        grad.addColorStop(0,rgba(s.color,.26));
+        grad.addColorStop(1,rgba(s.color,.015));
+        ctx.beginPath();
+        ctx.moveTo(q[0][0],padT+h);
+        for(const [x,y] of q) ctx.lineTo(x,y);
+        ctx.lineTo(q[q.length-1][0],padT+h);
+        ctx.closePath();
+        ctx.fillStyle=grad; ctx.fill();
+      }
+    }
+    ctx.strokeStyle=s.color; ctx.lineWidth=s.width||1.6; ctx.lineJoin='round'; ctx.lineCap='round';
+    for(const q of segs){
+      if(q.length<2) continue;
+      ctx.beginPath();
+      for(let k=0;k<q.length;k++){ if(k) ctx.lineTo(q[k][0],q[k][1]); else ctx.moveTo(q[k][0],q[k][1]); }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  ch.geo={kind:'line',padL,padR,padT,padB,w,h,t0,t1,le,re,dpr:m.dpr,W,H,map};
+}
+
+/* ================= 柱状图（车速分布） ================= */
+function renderBar(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const [t0,t1]=state.range;
+  const i0=lowerBound(data.rows,t0), i1=upperBound(data.rows,t1)-1;
+  if(i1<=i0){ ch.empty.hidden=false; ch.geo=null; clearOverlay(ch); return; }
+
+  const BINS=24, STEP=5;
+  const weights=new Array(BINS).fill(0);
+  let total=0;
+  for(let i=i0+1;i<=i1;i++){
+    const a=data.rows[i-1], b=data.rows[i];
+    const dt=b.t-a.t;
+    if(dt<=0 || dt>(data.gap||GAP)) continue;
+    const v=a.speed;
+    if(v===null||v===undefined || v<1) continue;
+    const k=Math.min(BINS-1, Math.floor(v/STEP));
+    weights[k]+=dt; total+=dt;
+  }
+  if(total<=0){ ch.empty.hidden=false; ch.geo=null; clearOverlay(ch); return; }
+  ch.empty.hidden=true;
+
+  const padL=42,padR=16,padT=14,padB=24;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  const pcts=weights.map(x=>x/total*100);
+  const maxPct=Math.max(...pcts);
+  const yt=axisTicks(0, maxPct*1.1, 4);
+  const ymax=yt.ticks.length? yt.ticks[yt.ticks.length-1] : 1;
+  const Y=v=>padT+h-(v/ymax)*h;
+
+  const font='10px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+  ctx.font=font; ctx.textBaseline='middle';
+
+  ctx.textAlign='right'; ctx.fillStyle='#7b8bb4'; ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.lineWidth=1;
+  for(const v of yt.ticks){
+    const y=Y(v);
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+w,y); ctx.stroke();
+    ctx.fillText(fmtAxis(v,yt.step)+'%',padL-8,y);
+  }
+
+  const bw=w/BINS;
+  for(let k=0;k<BINS;k++){
+    const x=padL+k*bw+1.5;
+    const bh=(pcts[k]/ymax)*h;
+    if(bh<=0) continue;
+    const hue=200-k*4;
+    const grad=ctx.createLinearGradient(0,padT+h-bh,0,padT+h);
+    grad.addColorStop(0,`hsla(${hue},85%,64%,.95)`);
+    grad.addColorStop(1,`hsla(${hue},85%,50%,.35)`);
+    ctx.fillStyle=grad;
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(x,padT+h-bh,Math.max(1,bw-3),bh,[3,3,0,0]);
+    else ctx.rect(x,padT+h-bh,Math.max(1,bw-3),bh);
+    ctx.fill();
+  }
+
+  ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='#6f7fa8';
+  const maxKm=BINS*STEP;
+  for(let v=0;v<=maxKm;v+=STEP*6){
+    const x=padL+(v/STEP)*bw;
+    if(x>padL+w+1) continue;
+    ctx.fillText(v+'',x,padT+h+7);
+  }
+
+  ch.geo={kind:'bar',padL,padR,padT,padB,w,h,t0,t1,BINS,STEP,weights,total,pcts,ymax,dpr:m.dpr,W,H};
+}
+
+/* ================= 状态带（车门/尾门） ================= */
+function renderBands(ch){
+  const m=setupCanvas(ch); if(!m) return;
+  const {W,H,ctx}=m;
+  const spec=ch.spec;
+  const lanes=spec.lanes;
+
+  const [t0,t1]=state.range;
+  const i0=lowerBound(data.rows,t0), i1=upperBound(data.rows,t1)-1;
+  if(i1<=i0){ ch.empty.hidden=false; ch.geo=null; clearOverlay(ch); return; }
+  ch.empty.hidden=true;
+
+  const padL=70,padR=16,padT=8,padB=22;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  const map=buildXMap(t0,t1,w,padL);
+  const X=map.X;
+  const laneH=h/lanes.length;
+
+  const font='10px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+  ctx.font=font;
+
+  // 时间网格（压缩模式下按连续记录段排布）
+  for(const g2 of map.gaps){
+    ctx.fillStyle='rgba(255,255,255,.02)';
+    ctx.fillRect(g2.x0,padT,Math.max(1,g2.x1-g2.x0),h);
+  }
+  ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='#6f7fa8';
+  for(const tk of map.ticks){
+    const x=tk.x;
+    if(x<padL-1||x>padL+w+1) continue;
+    ctx.strokeStyle='rgba(255,255,255,.045)';
+    ctx.beginPath(); ctx.moveTo(x,padT); ctx.lineTo(x,padT+h); ctx.stroke();
+    if(tk.label) ctx.fillText(tk.label,x,padT+h+6);
+  }
+
+  lanes.forEach((lane,li)=>{
+    const top=padT+li*laneH;
+    const mid=top+laneH/2;
+    const visible=!ch.hidden.has(lane.key);
+    // 背景
+    ctx.fillStyle=li%2?'rgba(255,255,255,.018)':'rgba(255,255,255,.035)';
+    ctx.fillRect(padL,top+1,w,laneH-2);
+    // 标签
+    ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillStyle=visible?'#b9c8ea':'#4d5a7c';
+    ctx.fillText(lane.label,8,mid);
+    if(!visible){ return; }
+
+    let start=null, prevT=null;
+    const drawSeg=(a,b)=>{
+      const x=Math.max(padL,X(a)), x2=Math.min(padL+w,X(b));
+      if(x2-x<0.3) return;
+      const wpx=Math.max(2.2,x2-x);
+      ctx.fillStyle=rgba(lane.color,.9);
+      ctx.beginPath();
+      if(ctx.roundRect) ctx.roundRect(x,top+laneH*0.22,wpx,laneH*0.56,4);
+      else ctx.rect(x,top+laneH*0.22,wpx,laneH*0.56);
+      ctx.fill();
+    };
+    for(let i=i0;i<=i1;i++){
+      const r=data.rows[i];
+      if(prevT!==null && r.t-prevT>(data.gap||GAP) && start!==null){ drawSeg(start,prevT); start=null; }
+      const v=r[lane.key];
+      const act = v!==null && v!==undefined && v>0;
+      if(act && start===null) start=r.t;
+      if(!act && start!==null){ drawSeg(start,r.t); start=null; }
+      prevT=r.t;
+    }
+    if(start!==null) drawSeg(start,prevT);
+  });
+
+  ch.geo={kind:'bands',padL,padR,padT,padB,w,h,t0,t1,lanes,dpr:m.dpr,W,H,laneH,map};
+}
+
+/* ================= 悬浮提示 ================= */
+const tipEl=document.getElementById('tip');
+
+function hideTip(){ tipEl.style.display='none'; }
+
+function clearOverlay(ch){
+  const octx=ch.overlay.getContext('2d');
+  octx.setTransform(1,0,0,1,0,0);
+  octx.clearRect(0,0,ch.overlay.width,ch.overlay.height);
+  hideTip();
+}
+
+function placeTip(clientX,clientY,html){
+  tipEl.innerHTML=html;
+  tipEl.style.display='block';
+  const vw=window.innerWidth, vh=window.innerHeight;
+  let left=clientX+14, top=clientY+14;
+  const tw=tipEl.offsetWidth, th=tipEl.offsetHeight;
+  if(left+tw > vw-8) left=clientX-tw-14;
+  if(top+th > vh-8) top=clientY-th-14;
+  if(left<8) left=8;
+  if(top<8) top=8;
+  tipEl.style.left=left+'px';
+  tipEl.style.top=top+'px';
+}
+
+function onHover(ch,e){
+  const g=ch.geo;
+  if(!g || !data.rows.length) return;
+  const rect=ch.overlay.getBoundingClientRect();
+  const x=e.clientX-rect.left, y=e.clientY-rect.top;
+  if(x<g.padL || x>g.padL+g.w || y<g.padT || y>g.padT+g.h){ clearOverlay(ch); return; }
+
+  const octx=ch.overlay.getContext('2d');
+  const dpr=g.dpr;
+  octx.setTransform(dpr,0,0,dpr,0,0);
+  octx.clearRect(0,0,g.W,g.H);
+
+  const t=g.map ? g.map.inverse(x) : g.t0+(x-g.padL)/g.w*(g.t1-g.t0);
+  const idx=nearestIndex(t);
+  const r=data.rows[idx];
+  if(!r || r.t<g.t0 || r.t>g.t1){ clearOverlay(ch); return; }
+
+  const px=g.map ? g.map.X(r.t) : g.padL+(r.t-g.t0)/(g.t1-g.t0)*g.w;
+  octx.strokeStyle='rgba(255,255,255,.35)';
+  octx.setLineDash([4,4]);
+  octx.beginPath(); octx.moveTo(px,g.padT); octx.lineTo(px,g.padT+g.h); octx.stroke();
+  octx.setLineDash([]);
+
+  let html=`<div class="tt">${fmtFull(r.t)}</div>`;
+
+  if(g.kind==='line'){
+    const Y=(v,axis)=>{
+      const e=(axis==='right'&&g.re)?g.re:g.le;
+      return g.padT+g.h-(v-e[0])/(e[1]-e[0])*g.h;
+    };
+    for(const s of ch.spec.series){
+      if(ch.hidden.has(s.key)) continue;
+      const v=r[s.key];
+      const has=v!==null&&v!==undefined&&isFinite(v);
+      if(has){
+        const axis=s.axis==='right'?'right':'left';
+        const cy=Y(v,axis);
+        octx.beginPath(); octx.arc(px,cy,3.4,0,Math.PI*2);
+        octx.fillStyle=s.color; octx.fill();
+        octx.lineWidth=1.5; octx.strokeStyle='#0b1020'; octx.stroke();
+      }
+      html+=`<div class="tr"><i style="background:${s.color}"></i><span>${s.label}</span><b>${has?fmtVal(v):'—'}${s.unit?' '+s.unit:''}</b></div>`;
+    }
+  } else if(g.kind==='bar'){
+    const bi=clamp(Math.floor((x-g.padL)/g.w*g.BINS),0,g.BINS-1);
+    const pct=g.pcts[bi], sec=g.weights[bi];
+    const a=bi*g.STEP, b=a+g.STEP;
+    html+=`<div class="tr"><i style="background:#4cc9f0"></i><span>${a}–${b} km/h</span><b>${pct.toFixed(1)}%</b></div>`;
+    html+=`<div class="tr"><i style="background:transparent"></i><span>${tr('hDuration')}</span><b>${fmtDur(sec)}</b></div>`;
+  } else if(g.kind==='bands'){
+    for(const lane of ch.spec.lanes){
+      if(ch.hidden.has(lane.key)) continue;
+      const v=r[lane.key];
+      const on=v!==null&&v!==undefined&&v>0;
+      html+=`<div class="tr"><i style="background:${lane.color}"></i><span>${lane.label}</span><b>${on?tr('open'):tr('closed')}</b></div>`;
+    }
+  }
+  placeTip(e.clientX,e.clientY,html);
+}
+
+/* ================= 区间统计 ================= */
+function computeStats(){
+  const [t0,t1]=state.range;
+  const rows=data.rows;
+  const i0=lowerBound(rows,t0), i1=upperBound(rows,t1)-1;
+  const s={
+    n:0, spanS:Math.max(0,t1-t0), dataS:0, distM:0, movingS:0, maxSpeed:0,
+    disKWh:0, regKWh:0, chgKWh:0, chgS:0, idleKWh:0,
+    socStart:null, socEnd:null, rangeStart:null, rangeEnd:null,
+    battTMax:-Infinity, battTMin:Infinity,
+    chargeSessions:0, moveSessions:0
+  };
+  if(i1<i0) return s;
+  s.n=i1-i0+1;
+  let prev=null, lastChg=null, lastMove=null;
+  for(let i=i0;i<=i1;i++){
+    const r=rows[i];
+    if(prev){
+      const dt=r.t-prev.t;
+      if(dt>0 && dt<=(data.gap||GAP)){
+        s.dataS+=dt;
+        const v0=prev.speed, v1=r.speed;
+        const vv = (v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined) ? (v0+v1)/2
+                 : (v0!==null&&v0!==undefined) ? v0
+                 : (v1!==null&&v1!==undefined) ? v1 : null;
+        if(vv!==null){
+          s.distM += vv/3.6*dt;
+          if(vv>=1) s.movingS+=dt;
+          if(vv>s.maxSpeed) s.maxSpeed=vv;
+        }
+        const p0=prev.power, p1=r.power;
+        const pp = (p0!==null&&p0!==undefined&&p1!==null&&p1!==undefined) ? (p0+p1)/2
+                 : (p0!==null&&p0!==undefined) ? p0
+                 : (p1!==null&&p1!==undefined) ? p1 : null;
+        if(pp!==null){
+          const charging=((prev.chrgPwr!==null&&prev.chrgPwr!==undefined&&prev.chrgPwr>0.5) ||
+                          (r.chrgPwr!==null&&r.chrgPwr!==undefined&&r.chrgPwr>0.5));
+          const moving=(vv!==null&&vv>=1);
+          if(charging){
+            s.chgS+=dt;
+            if(pp<0) s.chgKWh += -pp*dt/3600;
+          } else if(pp>0){
+            if(moving) s.disKWh += pp*dt/3600; else s.idleKWh += pp*dt/3600;
+          } else if(moving){
+            s.regKWh += -pp*dt/3600;
+          }
+        }
+      }
+    }
+    if(r.soc!==null&&r.soc!==undefined){ if(s.socStart===null)s.socStart=r.soc; s.socEnd=r.soc; }
+    if(r.range!==null&&r.range!==undefined){ if(s.rangeStart===null)s.rangeStart=r.range; s.rangeEnd=r.range; }
+    if(r.tMax!==null&&r.tMax!==undefined&&r.tMax>s.battTMax) s.battTMax=r.tMax;
+    if(r.tMin!==null&&r.tMin!==undefined&&r.tMin<s.battTMin) s.battTMin=r.tMin;
+    if(r.chrgPwr!==null&&r.chrgPwr!==undefined&&r.chrgPwr>0.5){
+      if(lastChg===null || r.t-lastChg>180) s.chargeSessions++;
+      lastChg=r.t;
+    }
+    if(r.speed!==null&&r.speed!==undefined&&r.speed>=1){
+      if(lastMove===null || r.t-lastMove>180) s.moveSessions++;
+      lastMove=r.t;
+    }
+    prev=r;
+  }
+  return s;
+}
+
+function kpiHTML(k,v,u,sub){
+  return `<div class="kpi"><div class="k">${k}</div><div class="v">${v}${u?`<small>${u}</small>`:''}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`;
+}
+
+function renderKPIs(){
+  if(!data.rows.length){ $('#kpis').innerHTML=''; return; }
+  const s=computeStats();
+  const distKm=s.distM/1000;
+  const net=s.disKWh-s.regKWh;
+  const eff=distKm>0.02 ? net*1000/distKm : null;
+  const avg=s.movingS>0 ? distKm/(s.movingS/3600) : null;
+  const socTxt=(s.socStart!==null&&s.socEnd!==null) ? `${fmtVal(s.socStart)}% → ${fmtVal(s.socEnd)}%` : '—';
+  const socSub=(s.socStart!==null&&s.socEnd!==null) ? tr('sSocChange',{v:fmtVal(s.socEnd-s.socStart)}) : '';
+  const rangeTxt=(s.rangeStart!==null&&s.rangeEnd!==null) ? `${fmtVal(s.rangeStart)} → ${fmtVal(s.rangeEnd)}` : '—';
+  const rangeSub=(s.rangeStart!==null&&s.rangeEnd!==null) ? tr('sRangeChange',{v:fmtVal(s.rangeEnd-s.rangeStart)}) : '';
+  const tempTxt=isFinite(s.battTMin)&&isFinite(s.battTMax) ? `${fmtVal(s.battTMin)}–${fmtVal(s.battTMax)}` : '—';
+
+  const items=[
+    kpiHTML(tr('kDist'), fmtVal(distKm), 'km', tr('sTrips',{n:s.moveSessions})),
+    kpiHTML(tr('kDriveTime'), fmtDur(s.movingS), '', tr('sCoverage',{d:fmtDur(s.dataS)})),
+    kpiHTML(tr('kAvgSpeed'), avg===null?'—':fmtVal(avg), 'km/h', tr('sMovingOnly')),
+    kpiHTML(tr('kMaxSpeed'), s.maxSpeed>0?fmtVal(s.maxSpeed):'—', 'km/h', ''),
+    kpiHTML(tr('kNetEnergy'), fmtVal(net), 'kWh', tr('sDischarge',{a:fmtVal(s.disKWh),b:fmtVal(s.regKWh)})),
+    kpiHTML(tr('kConsumption'), eff===null?'—':Math.round(eff), 'Wh/km', tr('sNetPerDist')),
+    kpiHTML(tr('kRegen'), fmtVal(s.regKWh), 'kWh', ''),
+    kpiHTML(tr('kCharged'), fmtVal(s.chgKWh), 'kWh', tr('sChargeSessions',{d:fmtDur(s.chgS),n:s.chargeSessions})),
+    kpiHTML(tr('kSoc'), socTxt, '', socSub),
+    kpiHTML(tr('kRange'), rangeTxt, 'km', rangeSub),
+    kpiHTML(tr('kBattTemp'), tempTxt, '°C', tr('sTempRange')),
+    kpiHTML(tr('kCoverage'), fmtDur(s.dataS), '', tr('sSpan',{d:fmtDur(s.spanS)}))
+  ];
+  $('#kpis').innerHTML=items.join('');
+}
+
+/* ================= 概览时间条 ================= */
+const ov=$('#overview');
+let ovGeo=null;
+
+function timeAtPx(x){
+  const g=ovGeo; if(!g) return data.min;
+  return g.t0 + clamp((x-g.padL)/g.w,0,1)*(g.t1-g.t0);
+}
+function pxAtTime(t){
+  const g=ovGeo; if(!g) return 0;
+  return g.padL + (t-g.t0)/(g.t1-g.t0)*g.w;
+}
+
+function renderOverview(){
+  if(!data.rows.length) return;
+  const wrap=ov.parentElement;
+  const W=wrap.clientWidth, H=wrap.clientHeight;
+  if(W<24 || H<24) return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  ov.width=Math.round(W*dpr); ov.height=Math.round(H*dpr);
+  ov.style.width=W+'px'; ov.style.height=H+'px';
+  const ctx=ov.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+
+  const padL=8,padR=8,padT=6,padB=16;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  const t0=data.min,t1=data.max;
+  const X=t=>padL+(t-t0)/(t1-t0)*w;
+
+  ctx.fillStyle='#0a1226'; ctx.fillRect(0,0,W,H);
+
+  for(const s of data.sessions){
+    ctx.fillStyle='rgba(94,168,255,.075)';
+    ctx.fillRect(X(s.a),padT,Math.max(1,X(s.b)-X(s.a)),h);
+  }
+
+  let vmax=10;
+  const stride=Math.max(1,Math.floor(data.rows.length/(w*2)));
+  for(let i=0;i<data.rows.length;i+=stride){
+    const v=data.rows[i].speed;
+    if(v!==null&&v!==undefined&&v>vmax) vmax=v;
+  }
+  vmax*=1.12;
+  const Y=v=>padT+h-(v/vmax)*h;
+
+  ctx.beginPath();
+  let started=false, prevT=null;
+  for(let i=0;i<data.rows.length;i+=stride){
+    const r=data.rows[i];
+    if(r.speed===null||r.speed===undefined || (prevT!==null && r.t-prevT>(data.gap||GAP))){ started=false; prevT=r.t; continue; }
+    const x=X(r.t), y=Y(r.speed);
+    if(!started){ ctx.moveTo(x,y); started=true; } else ctx.lineTo(x,y);
+    prevT=r.t;
+  }
+  ctx.strokeStyle='rgba(76,201,240,.85)'; ctx.lineWidth=1.2; ctx.stroke();
+
+  ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(padL,padT+h); ctx.lineTo(padL+w,padT+h); ctx.stroke();
+
+  // 选区
+  const [a,b]=state.range;
+  const xa=clamp(X(a),padL,padL+w), xb=clamp(X(b),padL,padL+w);
+  ctx.fillStyle='rgba(4,8,18,.62)';
+  ctx.fillRect(padL,padT,Math.max(0,xa-padL),h);
+  ctx.fillRect(xb,padT,Math.max(0,padL+w-xb),h);
+  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=1.4;
+  ctx.strokeRect(xa+0.5,padT+0.5,Math.max(1,xb-xa-1),h-1);
+  ctx.fillStyle='#5ea8ff';
+  for(const x of [xa,xb]){
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(x-3,padT+h/2-12,6,24,3);
+    else ctx.rect(x-3,padT+h/2-12,6,24);
+    ctx.fill();
+  }
+
+  ctx.font='9.5px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+  ctx.fillStyle='#5f6f96'; ctx.textBaseline='top'; ctx.textAlign='left';
+  ctx.fillText(fmtHM(data.min),padL,padT+h+3);
+  ctx.textAlign='right';
+  ctx.fillText(fmtHM(data.max),padL+w,padT+h+3);
+
+  ovGeo={padL,padR,padT,padB,w,h,t0,t1,dpr,W,H};
+}
+
+ov.addEventListener('pointerdown',e=>{
+  if(!ovGeo) return;
+  const rect=ov.getBoundingClientRect();
+  const x=e.clientX-rect.left;
+  const g=ovGeo;
+  const [a,b]=state.range;
+  const xa=pxAtTime(a), xb=pxAtTime(b);
+  let mode;
+  if(Math.abs(x-xa)<=9) mode='l';
+  else if(Math.abs(x-xb)<=9) mode='r';
+  else if(x>xa&&x<xb) mode='move';
+  else mode='new';
+  state.drag={mode,x0:x,range:[a,b],anchorT:timeAtPx(x),moved:false};
+  ov.setPointerCapture(e.pointerId);
+});
+
+ov.addEventListener('pointermove',e=>{
+  const d=state.drag;
+  if(!d || !ovGeo) return;
+  const rect=ov.getBoundingClientRect();
+  const x=e.clientX-rect.left;
+  if(!d.moved && Math.abs(x-d.x0)<3) return;
+  d.moved=true;
+  const t=timeAtPx(x);
+  const [a0,b0]=d.range;
+  if(d.mode==='new'){
+    let a=Math.min(d.anchorT,t), b=Math.max(d.anchorT,t);
+    if(b-a<30){ if(t>=d.anchorT) b=a+30; else a=b-30; }
+    setRange(a,b);
+  } else if(d.mode==='l'){
+    setRange(Math.min(t,b0-30),b0);
+  } else if(d.mode==='r'){
+    setRange(a0,Math.max(t,a0+30));
+  } else if(d.mode==='move'){
+    const dt=t-d.anchorT;
+    let a=a0+dt, b=b0+dt;
+    if(a<data.min){ b+=data.min-a; a=data.min; }
+    if(b>data.max){ a-=b-data.max; b=data.max; }
+    setRange(a,b);
+  }
+});
+
+window.addEventListener('pointerup',()=>{ state.drag=null; });
+ov.addEventListener('dblclick',()=>{ if(data.rows.length){ state.range=[data.min,data.max]; scheduleRender(); } });
+
+let rafPending=false;
+function scheduleRender(){
+  if(rafPending) return;
+  rafPending=true;
+  requestAnimationFrame(()=>{
+    rafPending=false;
+    renderOverview();
+    updateRangeLabel();
+    renderActivePage();
+  });
+}
+
+function setRange(a,b){
+  if(!data.rows.length) return;
+  const minSpan=30;
+  a=clamp(a,data.min,data.max);
+  b=clamp(b,data.min,data.max);
+  if(b-a<minSpan){
+    if(b+minSpan<=data.max) b=a+minSpan;
+    else { b=data.max; a=Math.max(data.min,b-minSpan); }
+  }
+  state.range=[a,b];
+  scheduleRender();
+}
+
+function updateRangeLabel(){
+  const [a,b]=state.range;
+  const el=$('#rangeText');
+  if(!el) return;
+  el.innerHTML=`${fmtFull(a)}<span class="arrow">→</span>${fmtFull(b)}<span class="muted"> · ${fmtDur(b-a)}</span>`;
+}
+
+/* ================= 快捷时段 ================= */
+function buildQuickJumps(){
+  const box=$('#quickJumps');
+  box.innerHTML='';
+  if(!data.rows.length) return;
+
+  function add(label,a,b){
+    const btn=document.createElement('button');
+    btn.type='button'; btn.className='qbtn'; btn.textContent=label;
+    btn.addEventListener('click',()=>setRange(a,b));
+    box.appendChild(btn);
+  }
+
+  add(tr('all'),data.min,data.max);
+
+  const days=new Map();
+  for(const r of data.rows){
+    const d=fmtDay(r.t);
+    if(!days.has(d)) days.set(d,{a:r.t,b:r.t});
+    days.get(d).b=r.t;
+  }
+  for(const [d,span] of days){
+    const dt=new Date(d+'T00:00:00');
+    add(dt.toLocaleDateString(LOCALE[lang],{month:'2-digit',day:'2-digit'}),span.a,span.b);
+  }
+
+  const sessions=[]; let cur=null, prev=null;
+  for(const r of data.rows){
+    if(!cur || r.t-prev.t>(data.gap||GAP)){ cur={a:r.t,b:r.t,rows:[]}; sessions.push(cur); }
+    cur.b=r.t; cur.rows.push(r); prev=r;
+  }
+  let driveCount=0, chgCount=0;
+  for(const s of sessions){
+    if(s.rows.length<20) continue;
+    let moving=false, charging=false;
+    for(const r of s.rows){
+      if(r.speed!==null&&r.speed!==undefined&&r.speed>=1) moving=true;
+      if(r.chrgPwr!==null&&r.chrgPwr!==undefined&&r.chrgPwr>0.5) charging=true;
+      if(moving&&charging) break;
+    }
+    if(charging && chgCount<8){ add(tr('charge')+' '+fmtHM(s.a),s.a,s.b); chgCount++; }
+    else if(moving && driveCount<10){ add(tr('drive')+' '+fmtHM(s.a),s.a,s.b); driveCount++; }
+  }
+}
+
+/* ================= 页面渲染 ================= */
+function renderActivePage(){
+  if(!data.rows.length) return;
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+state.tab));
+  const kp=$('#kpis');
+  kp.hidden = state.tab!=='dash';
+  if(state.tab==='dash') renderKPIs();
+  for(const ch of state.charts.values()){
+    if(ch.spec.page===state.tab) renderChart(ch);
+  }
+}
+
+$('#compressToggle').addEventListener('change',e=>{
+  state.compress=e.target.checked;
+  renderActivePage();
+});
+
+$('#tabs').addEventListener('click',e=>{
+  const btn=e.target.closest('button[data-tab]');
+  if(!btn) return;
+  state.tab=btn.dataset.tab;
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===btn));
+  requestAnimationFrame(renderActivePage);
+});
+
+let resizeT=null;
+window.addEventListener('resize',()=>{
+  clearTimeout(resizeT);
+  resizeT=setTimeout(()=>{ renderOverview(); renderActivePage(); },120);
+});
+
+/* ================= 元信息 / 文件状态 ================= */
+const TYPES=['operation','energy','status'];
+const TYPE_KEY={operation:'typeOperation',energy:'typeEnergy',status:'typeStatus'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function updateMeta(){
+  if(!data.rows.length) return;
+  const bits=[];
+  if(data.vins.size) bits.push([...data.vins].join(', '));
+  if(data.models.size) bits.push([...data.models].join(', '));
+  bits.push(`${fmtInt(data.rows.length)} ${tr('points')}`);
+  bits.push(`${fmtHM(data.min)} → ${fmtHM(data.max)}`);
+  const missing=TYPES.filter(k=>!data.fileInfo[k]);
+  if(missing.length) bits.push(tr('missing',{list:missing.map(k=>tr(TYPE_KEY[k])).join(' / ')}));
+  $('#metaLine').textContent=bits.join('  ·  ');
+}
+
+function updateFileChips(){
+  const box=$('#fileChips');
+  if(!box) return;
+  box.innerHTML=TYPES.map(k=>{
+    const list=FILES[k];
+    if(list && list.length){
+      const n=list.reduce((a,f)=>a+f.rows.length,0);
+      const extra=list.length>1?` / ${list.length} ${tr('files')}`:'';
+      return `<span class="chip ok">${tr(TYPE_KEY[k])} · ${fmtInt(n)} ${tr('rows')}${extra}</span>`;
+    }
+    return `<span class="chip bad">${tr(TYPE_KEY[k])} · ${tr('notImported')}</span>`;
+  }).join('');
+}
+
+function renderDataInfo(){
+  const el=document.getElementById('dataInfo');
+  if(!el) return;
+  const f=data.fileInfo;
+  const fileLine=TYPES.map(k=>{
+    return f[k]
+      ? `<b>${tr(TYPE_KEY[k])}</b> ${fmtInt(f[k].n)} ${tr('rows')} <code>${f[k].names.map(esc).join('</code>, <code>')}</code>`
+      : `<b>${tr(TYPE_KEY[k])}</b> ${tr('notImported')}`;
+  }).join('<br>');
+  el.innerHTML=`
+    <div><b>${tr('vin')}</b> ${data.vins.size?[...data.vins].map(esc).join(', '):'—'} &nbsp;·&nbsp; <b>${tr('model')}</b> ${data.models.size?[...data.models].map(esc).join(', '):'—'}</div>
+    <div>${fileLine}</div>
+    <div><b>${tr('merged')}</b> ${fmtInt(data.rows.length)} ${tr('points')} · <b>${tr('coverage')}</b> ${fmtFull(data.min)} → ${fmtFull(data.max)}</div>
+    <div class="hint" style="margin-top:6px">${tr('infoHint')}</div>
+  `;
+}
+
+/* ================= 重新构建 ================= */
+function rebuild(){
+  buildData();
+  if(!data.rows.length){ toast(tr('toastNoData')); return; }
+  state.range=[data.min,data.max];
+  buildCharts();
+  updateMeta();
+  updateFileChips();
+  renderDataInfo();
+  $('#landing').hidden=true;
+  $('#app').hidden=false;
+  buildQuickJumps();
+  state.tab='dash';
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.tab==='dash'));
+  requestAnimationFrame(()=>{
+    renderOverview();
+    updateRangeLabel();
+    renderActivePage();
+  });
+}
+
+/* ================= 文件导入 ================= */
+function addDataset(type,name,rows,meta){
+  const list=FILES[type];
+  const entry={name,rows,...(meta||{})};
+  const i=list.findIndex(d=>d.name===name);
+  if(i>=0) list[i]=entry; else list.push(entry);
+}
+
+async function handleFileList(list){
+  const files=[...list].filter(f=>/\.csv$/i.test(f.name) || f.type==='text/csv');
+  if(!files.length){ toast(tr('toastChoose')); return; }
+  showLoading(true);
+  let added=0;
+  try{
+    for(const f of files){
+      const text=await f.text();
+      const rows=parseCSV(text);
+      const info=analyzeFile(f.name,rows);
+      if(!info){ toast(tr('toastUnrecognized',{name:f.name})); continue; }
+      for(const t of info.types){
+        addDataset(t.type,f.name,rows,{timeCol:info.timeCol,vinCol:info.vinCol,modelCol:info.modelCol,cols:t.cols,scales:t.scales});
+        added++;
+      }
+    }
+    if(!added){ toast(tr('toastNoUsable')); return; }
+    if(!FILES.operation.length && !FILES.energy.length){ toast(tr('toastMissing')); }
+    rebuild();
+    if(added) toast(tr('toastLoaded',{n:added}));
+  }catch(err){
+    console.error(err);
+    toast(tr('toastParse',{msg:(err && err.message ? err.message : err)}));
+  }finally{
+    showLoading(false);
+    $('#fileInput').value='';
+  }
+}
+
+$('#langSel').addEventListener('change',e=>setLang(e.target.value));
+
+$('#openBtn').addEventListener('click',()=>$('#fileInput').click());
+$('#pickBtn').addEventListener('click',()=>$('#fileInput').click());
+$('#fileInput').addEventListener('change',e=>handleFileList(e.target.files));
+
+['dragenter','dragover'].forEach(ev=>{
+  window.addEventListener(ev,e=>{
+    e.preventDefault();
+    const d=$('#drop'); if(d) d.classList.add('hover');
+  });
+});
+['dragleave','drop'].forEach(ev=>{
+  window.addEventListener(ev,e=>{
+    e.preventDefault();
+    const d=$('#drop'); if(d) d.classList.remove('hover');
+  });
+});
+window.addEventListener('drop',e=>{
+  if(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length){
+    handleFileList(e.dataTransfer.files);
+  }
+});
+
+/* ================= 对外测试 / 自动化接口 ================= */
+window.__xpeng={
+  state, data, FILES, I18N,
+  get lang(){ return lang; },
+  setLang,
+  async loadTexts(arr){
+    for(const item of arr){
+      const rows=parseCSV(item.text);
+      const info=analyzeFile(item.name,rows);
+      if(!info) continue;
+      for(const t of info.types){
+        addDataset(t.type,item.name,rows,{timeCol:info.timeCol,vinCol:info.vinCol,modelCol:info.modelCol,cols:t.cols,scales:t.scales});
+      }
+    }
+    rebuild();
+    return data.rows.length;
+  },
+  stats:computeStats,
+  setRange
+};
+
+/* ================= 初始化 ================= */
+applyStaticI18n();
+updateFileChips();
+
+})();
+</script>
+</body>
+</html>
