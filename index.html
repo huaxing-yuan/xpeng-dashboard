@@ -310,7 +310,7 @@ const C = {
 const FILES = { operation:[], energy:[], status:[] };
 
 const data = {
-  rows:[], min:0, max:0, gap:180, vins:new Set(), models:new Set(), sessions:[], driveSessions:[], chargeSessions:[], fileInfo:{}
+  rows:[], min:0, max:0, gap:180, vins:new Set(), models:new Set(), sessions:[], driveSessions:[], chargeSessions:[], fileInfo:{}, gearMap:new Map()
 };
 
 const state = {
@@ -869,6 +869,7 @@ function readNum(src, col, key, row, scales){
   if(str==='' || str==='-' || str==='--' || /^n\/?a$/i.test(str) || /^null$/i.test(str)){ row[key]=null; return; }
   let n=Number(str);
   if(!Number.isFinite(n) && /^-?\d+,\d+$/.test(str)) n=Number(str.replace(',','.'));
+  if(key==='gear') row.gearRaw=str.toUpperCase();
   if(!Number.isFinite(n) && key==='gear'){
     const g=str.toUpperCase();
     const map={P:0,R:1,N:2,D:3,S:4,E:5,B:6};
@@ -950,6 +951,37 @@ function buildData(){
     }
     r.tSpread=(r.tMax!==null && r.tMax!==undefined && r.tMin!==null && r.tMin!==undefined)
       ? Math.max(0, r.tMax-r.tMin) : null;
+  }
+  // 挡位映射：优先使用原始字母；纯数字编码则按数据特征推断（出现最多的静止挡=P，最高车速挡=D）
+  data.gearMap=new Map();
+  {
+    const stat=new Map();
+    for(const r of rows){
+      if(r.gear===null || r.gear===undefined) continue;
+      const k=Math.round(r.gear);
+      let x=stat.get(k);
+      if(!x){ x={n:0,moving:0,vmax:0,letter:null}; stat.set(k,x); }
+      x.n++;
+      const v=r.speed;
+      if(v!==null && v!==undefined){ if(v>=1) x.moving++; if(v>x.vmax) x.vmax=v; }
+      if(r.gearRaw && /^[PRNDSEB]$/.test(r.gearRaw)) x.letter=r.gearRaw;
+    }
+    const entries=[...stat.entries()];
+    if(entries.length){
+      entries.sort((a,b)=>b[1].vmax-a[1].vmax);
+      const d=entries[0];
+      data.gearMap.set(d[0], d[1].letter||'D');
+      const rest=entries.slice(1);
+      const p=rest.filter(e=>e[1].moving===0).sort((a,b)=>b[1].n-a[1].n)[0] || rest[0];
+      if(p) data.gearMap.set(p[0], p[1].letter||'P');
+      const others=rest.filter(e=>e!==p);
+      const rr=others.slice().sort((a,b)=>b[1].moving-a[1].moving)[0];
+      if(rr && rr[1].moving>0) data.gearMap.set(rr[0], rr[1].letter||'R');
+      for(const e of others){
+        if(data.gearMap.has(e[0])) continue;
+        data.gearMap.set(e[0], e[1].letter||'N');
+      }
+    }
   }
   data.fileInfo={};
   for(const k of TYPES){
@@ -1571,6 +1603,11 @@ function distAtTime(path,t){
   return a.d+(b.d-a.d)*f;
 }
 
+function gearName(v){
+  if(v===null||v===undefined) return '';
+  return data.gearMap.get(Math.round(v))||'';
+}
+
 function lerpVal(a,b,f){
   if(a===null||a===undefined) return b;
   if(b===null||b===undefined) return a;
@@ -1589,6 +1626,7 @@ function sampleRow(t){
   const f=clamp((t-a.t)/span,0,1);
   const o={t};
   for(const k of ['speed','steer','accPedal','brake','latAcc','longAcc','power','rpm','torque']) o[k]=lerpVal(a[k],b[k],f);
+  o.gear=f<0.5?a.gear:b.gear;
   return o;
 }
 
@@ -1979,12 +2017,23 @@ function drawCockpit(ctx,W,H,r,cache){
   ctx.quadraticCurveTo(W*0.5,dashTop-30,W,dashTop+18);
   ctx.strokeStyle='rgba(120,150,200,.16)'; ctx.lineWidth=1; ctx.stroke();
 
-  // 车速（正上方）
+  // 车速（正上方）：R 挡显示为负
+  const gname=gearName(r.gear);
+  const signedSpeed=gname==='R'?-speed:speed;
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillStyle='#e8eefc'; ctx.font='700 44px -apple-system,BlinkMacSystemFont,sans-serif';
-  ctx.fillText(String(Math.round(speed)),W/2,34);
+  ctx.fillText(String(Math.round(signedSpeed)),W/2,34);
   ctx.font=CHART_FONT; ctx.fillStyle='#8b9bc4';
   ctx.fillText('km/h',W/2,62);
+  if(gname){
+    const cw=28, ch=18, cy=78;
+    const col=gname==='R'?'#ff5b5b':gname==='P'?'#9fb2dc':gname==='N'?'#ffb020':'#5ea8ff';
+    ctx.fillStyle=rgba(col,.16);
+    roundRectPath(ctx,W/2-cw/2,cy,cw,ch,6); ctx.fill();
+    ctx.strokeStyle=rgba(col,.7); ctx.lineWidth=1; ctx.stroke();
+    ctx.fillStyle=col; ctx.font='700 11px -apple-system,sans-serif';
+    ctx.fillText(gname,W/2,cy+ch/2+0.5);
+  }
 
   // 踏板 + 功率 / 扭矩
   const pw=Math.min(200,W*0.19);
@@ -2064,7 +2113,7 @@ function drawReplayProfile(){
   ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=1;
   ctx.beginPath(); ctx.moveTo(px,padT); ctx.lineTo(px,padT+h); ctx.stroke();
   const row=sampleRow(replay.t);
-  const vNow=(row&&row.speed!==null&&row.speed!==undefined)?row.speed:0;
+  const vNow=(row&&row.speed!==null&&row.speed!==undefined)?Math.max(0,row.speed):0;
   ctx.beginPath(); ctx.arc(px,Y(vNow),3,0,Math.PI*2);
   ctx.fillStyle='#fff'; ctx.fill();
 
@@ -3640,7 +3689,7 @@ window.addEventListener('drop',e=>{
 
 /* ================= 对外测试 / 自动化接口 ================= */
 window.__xpeng={
-  state, data, FILES, I18N,
+  state, data, FILES, I18N, gearName,
   get lang(){ return lang; },
   setLang,
   async loadTexts(arr){
