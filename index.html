@@ -363,7 +363,7 @@ const I18N = {
     toastParse:'解析失败：{msg}', langName:'语言',
     typeOperation:'驾驶操作', typeEnergy:'三电能量', typeStatus:'车身状态',
     tabInsight:'洞察', tabReplay:'回放', replayFull:'全屏', tFingerprint:'驾驶指纹', tGg:'g-g 图（加速度）', tChargeCurve:'充电曲线',
-    tEff:'能耗随车速', tHeat:'用车热力图', tSpread:'电芯温差', tBattHealth:'电池健康', sSpread:'温差',
+    tEff:'能耗随车速', tHeat:'用车热力图', tSpread:'电芯温差', tBattHealth:'电池健康', sSpread:'温差', sGrade:'坡度',
     rSmooth:'平顺', rAccel:'加速', rBrake:'制动', rCorner:'过弯', rSpeed:'车速', rEco:'能效',
     ggNote:'横轴横向 · 纵轴纵向', chargeNote:'按 SOC 分箱的平均充电功率', effNote:'每 10 km/h 的平均能耗',
     heatNote:'按星期 × 小时统计行驶时间',
@@ -421,7 +421,7 @@ const I18N = {
     toastParse:'Parse failed: {msg}', langName:'Language',
     typeOperation:'Driving', typeEnergy:'Energy', typeStatus:'Body status',
     tabInsight:'Insights', tabReplay:'Replay', replayFull:'Fullscreen', tFingerprint:'Driving fingerprint', tGg:'g-g diagram (acceleration)', tChargeCurve:'Charging curve',
-    tEff:'Consumption by speed', tHeat:'Usage heatmap', tSpread:'Cell temperature spread', tBattHealth:'Battery health', sSpread:'Spread',
+    tEff:'Consumption by speed', tHeat:'Usage heatmap', tSpread:'Cell temperature spread', tBattHealth:'Battery health', sSpread:'Spread', sGrade:'Grade',
     rSmooth:'Smoothness', rAccel:'Acceleration', rBrake:'Braking', rCorner:'Cornering', rSpeed:'Speed', rEco:'Efficiency',
     ggNote:'X: lateral · Y: longitudinal', chargeNote:'Average charging power per SOC bin', effNote:'Average consumption per 10 km/h',
     heatNote:'Driving time by weekday × hour',
@@ -479,7 +479,7 @@ const I18N = {
     toastParse:"Échec de l'analyse : {msg}", langName:'Langue',
     typeOperation:'Conduite', typeEnergy:'Énergie', typeStatus:'Carrosserie',
     tabInsight:'Analyses', tabReplay:'Relecture', replayFull:'Plein écran', tFingerprint:'Empreinte de conduite', tGg:'Diagramme g-g (accélération)', tChargeCurve:'Courbe de charge',
-    tEff:'Consommation selon la vitesse', tHeat:'Carte d\'utilisation', tSpread:'Écart de température des cellules', tBattHealth:'Santé de la batterie', sSpread:'Écart',
+    tEff:'Consommation selon la vitesse', tHeat:'Carte d\'utilisation', tSpread:'Écart de température des cellules', tBattHealth:'Santé de la batterie', sSpread:'Écart', sGrade:'Pente',
     rSmooth:'Douceur', rAccel:'Accélération', rBrake:'Freinage', rCorner:'Virage', rSpeed:'Vitesse', rEco:'Efficacité',
     ggNote:'X : latéral · Y : longitudinal', chargeNote:'Puissance de charge moyenne par palier de SOC', effNote:'Consommation moyenne par 10 km/h',
     heatNote:'Temps de conduite par jour de la semaine × heure',
@@ -1550,7 +1550,7 @@ function replayTrace(sp){
   }
   const isG=gmax<=2;
   // 按行驶距离记录真实曲率，用来画前方道路
-  const path=[]; let d=0, prev=null, pmax=0;
+  const path=[]; let d=0, sd=0, prev=null, pmax=0;
   for(let i=sp.i0;i<=sp.i1;i++){
     const r=rows[i];
     if(prev){
@@ -1561,27 +1561,49 @@ function replayTrace(sp){
                :(v0!==null&&v0!==undefined)?v0
                :(v1!==null&&v1!==undefined)?v1:null;
         if(vv!==null && vv>=0){
-          d+=vv/3.6*dt;
+          const dd=vv/3.6*dt;
+          const gname=gearName(r.gear);
+          d+=dd;
+          sd+=(gname==='R'?-1:1)*dd;
+          let slope=0;
+          const a0=(prev.longAcc===null||prev.longAcc===undefined)?null:prev.longAcc;
+          const a1=(r.longAcc===null||r.longAcc===undefined)?null:r.longAcc;
+          const aRaw=(a0!==null&&a1!==null)?(a0+a1)/2:(a0!==null?a0:a1);
+          const v0m=(prev.speed===null||prev.speed===undefined)?null:prev.speed;
+          const v1m=(r.speed===null||r.speed===undefined)?null:r.speed;
+          if(aRaw!==null && v0m!==null && v1m!==null){
+            const acc=aRaw*(isG?9.81:1);
+            const dvdt=((v1m-v0m)/3.6)/dt;
+            slope=Math.asin(clamp((acc-dvdt)/9.81,-1,1));
+          }
           const lat=(r.latAcc===null||r.latAcc===undefined)?null:r.latAcc;
           const steer=(r.steer===null||r.steer===undefined)?null:r.steer;
           const vMps=Math.max(1,vv/3.6);
           let k;
-          if(steer!==null) k=clamp(-steer/540*0.08,-0.045,0.045);
+          if(steer!==null) k=clamp(-steer/540*(1/10.8),-0.04,0.04);
           else if(lat!==null && vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
           else k=0;
-          path.push({t:r.t,d,k,v:vv});
+          path.push({t:r.t,d,sd,k,v:vv,g:gname,sl:slope});
           if(r.power!==null && r.power!==undefined) pmax=Math.max(pmax,Math.abs(r.power));
         }
       }
     }
     prev=r;
   }
+  const SW=8;
+  const rawSl=path.map(e=>e.sl);
+  for(let i=0;i<path.length;i++){
+    let sum=0, cnt=0;
+    for(let j=Math.max(0,i-SW);j<=Math.min(path.length-1,i+SW);j++){ sum+=rawSl[j]; cnt++; }
+    path[i].grs=clamp(sum/cnt,-0.1,0.1);
+  }
   const stops=[];
   let run=null;
   for(const e of path){
     if(e.v<1){
-      if(!run) run={t0:e.t,d0:e.d,t1:e.t,d1:e.d};
+      if(!run) run={t0:e.t,d0:e.d,t1:e.t,d1:e.d,g:new Set()};
       else { run.t1=e.t; run.d1=e.d; }
+      if(e.g) run.g.add(e.g);
     } else if(run){
       if(run.t1-run.t0>=4) stops.push(run);
       run=null;
@@ -1606,6 +1628,26 @@ function distAtTime(path,t){
 function gearName(v){
   if(v===null||v===undefined) return '';
   return data.gearMap.get(Math.round(v))||'';
+}
+
+function gradeAtDist(path,target){
+  if(!path.length) return 0;
+  if(target<=path[0].d) return path[0].grs||0;
+  if(target>=path[path.length-1].d) return path[path.length-1].grs||0;
+  let lo=0, hi=path.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].d<target) lo=mid+1; else hi=mid; }
+  return path[lo].grs||0;
+}
+
+function scrollAtTime(path,t){
+  if(!path.length) return 0;
+  if(t<=path[0].t) return 0;
+  if(t>=path[path.length-1].t) return path[path.length-1].sd;
+  let lo=0, hi=path.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].t<t) lo=mid+1; else hi=mid; }
+  const b=path[lo], a=path[lo-1]||b;
+  const f=b.t===a.t?1:clamp((t-a.t)/(b.t-a.t),0,1);
+  return a.sd+(b.sd-a.sd)*f;
 }
 
 function lerpVal(a,b,f){
@@ -1636,7 +1678,7 @@ function curvAtDist(path,target){
   if(target>=path[path.length-1].d) return path[path.length-1].k;
   let lo=0, hi=path.length-1;
   while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].d<target) lo=mid+1; else hi=mid; }
-  const WIN=6;
+  const WIN=3;
   let sum=0, cnt=0;
   for(let i=lo;i<path.length && path[i].d<=target+WIN;i++){ sum+=path[i].k; cnt++; }
   for(let i=lo-1;i>=0 && path[i].d>=target-WIN;i--){ sum+=path[i].k; cnt++; }
@@ -1765,9 +1807,14 @@ function drawG(ctx,cx,cy,R,lat,lon,unit,lim){
 }
 
 function relevantStop(stops,dNow,tNow){
+  stops=stops.filter(st=>!(st.g && (st.g.has('R')||st.g.has('P'))));
   let best=null;
   for(const st of stops){
-    if(tNow>=st.t0-1 && tNow<=st.t1+8){ if(!best||st.t0<best.t0) best=st; }
+    if(tNow>=st.t0 && tNow<=st.t1){ if(!best||st.t0<best.t0) best=st; }
+  }
+  if(best) return best;
+  for(const st of stops){
+    if(tNow>st.t1 && tNow<=st.t1+8){ if(!best||st.t0<best.t0) best=st; }
   }
   if(best) return best;
   for(const st of stops){
@@ -1838,6 +1885,7 @@ function drawCockpit(ctx,W,H,r,cache){
   const torque=(r.torque===null||r.torque===undefined)?null:r.torque;
   const soc=(r.soc===null||r.soc===undefined)?null:r.soc;
   const volt=(r.volt===null||r.volt===undefined)?null:r.volt;
+  const gname=gearName(r.gear);
   const isG=cache.gmax<=2;
   const gUnit=isG?'g':'m/s²';
 
@@ -1860,6 +1908,7 @@ function drawCockpit(ctx,W,H,r,cache){
   ctx.fillStyle=grad; ctx.fillRect(0,horizon-26,W,42);
 
   const dNow=distAtTime(path,replay.t);
+  const scrollD=scrollAtTime(path,replay.t);
   replay.roadDist=dNow;
   replay.curv=curvAtDist(path,dNow);
 
@@ -1871,12 +1920,14 @@ function drawCockpit(ctx,W,H,r,cache){
   ctx.translate(-cx,-horizon);
 
   const segs=[];
-  let z=1.6, x=0, theta=0;
+  let z=1.6, x=0, theta=0, elev=0;
   while(z<170){
     const dz=Math.max(0.4,z*0.06);
     theta+=curvAtDist(path,dNow+z)*dz;
     x+=Math.sin(theta)*dz;
-    segs.push({z,x,theta,scale:f/z,y:horizon+camH*f/z});
+    elev+=gradeAtDist(path,dNow+z)*dz;
+    const scale=f/z;
+    segs.push({z,x,theta,elev,scale,y:horizon+(camH-elev)*scale});
     z+=dz;
   }
   const roadC=s=>s.x-laneShift;
@@ -1899,7 +1950,7 @@ function drawCockpit(ctx,W,H,r,cache){
 
   for(let i=0;i<segs.length-1;i++){
     const a=segs[i], b=segs[i+1];
-    const za=a.z+dNow, zb=b.z+dNow;
+    const za=a.z+scrollD, zb=b.z+scrollD;
     const fade=1-clamp(a.z/70,0,1);
     if(fade<=0.05) continue;
     if(Math.floor(za/8)!==Math.floor(zb/8)){
@@ -1970,7 +2021,7 @@ function drawCockpit(ctx,W,H,r,cache){
   }
 
   // 路口的红绿灯：停在灯前时红灯，踩油门起步时变绿
-  const stop=relevantStop(cache.stops||[],dNow,replay.t);
+  const stop=(gname==='R'||gname==='P')?null:relevantStop(cache.stops||[],dNow,replay.t);
   if(stop){
     const zl=stop.d0+14-dNow;
     if(zl>4 && zl<120){
@@ -2020,7 +2071,6 @@ function drawCockpit(ctx,W,H,r,cache){
   ctx.strokeStyle='rgba(120,150,200,.16)'; ctx.lineWidth=1; ctx.stroke();
 
   // 车速（正上方）：R 挡显示为负
-  const gname=gearName(r.gear);
   const signedSpeed=gname==='R'?-speed:speed;
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillStyle='#e8eefc'; ctx.font='700 44px -apple-system,BlinkMacSystemFont,sans-serif';
@@ -2067,9 +2117,14 @@ function drawCockpit(ctx,W,H,r,cache){
   drawPowerRow(ctx,24,H-64,pw,power,tr('sBattPower'),cache.pmax||40);
   ctx.font='12px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'; ctx.fillStyle='#9fb0d6'; ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillText(`${tr('sTorque')} ${torque===null?'—':fmtVal(torque)} N·m · ${tr('sRpm')} ${rpm===null?'—':fmtVal(rpm)}`,24,H-38);
+  const grade=gradeAtDist(path,dNow);
+  const gpct=Math.tan(grade)*100;
+  replay.grade=gpct;
+  ctx.fillStyle=Math.abs(gpct)<0.3?'#6f7fa8':(gpct>0?'#f9c74f':'#4cc9f0');
+  ctx.fillText(`${tr('sGrade')} ${Math.abs(gpct)<0.3?'0':(gpct>0?'↑':'↓')+' '+Math.abs(gpct).toFixed(1)}%`,24,H-18);
 
   // 方向盘
-  drawWheel(ctx,W/2,H-58,Math.min(58,W*0.07),-steer*2.5);
+  drawWheel(ctx,W/2,H-58,Math.min(58,W*0.07),-steer*2);
 
   // G 值
   replay.gTrail=replay.gTrail||[];
