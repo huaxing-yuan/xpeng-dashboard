@@ -1451,7 +1451,7 @@ function replayTick(ts){
   if(!replay.playing) return;
   const canvas=document.getElementById('replayCanvas');
   if(!canvas || canvas!==replay.canvas || !canvas.isConnected){ replay.playing=false; replayLastTs=0; return; }
-  if(state.tab!=='insight'){ replay.playing=false; replayLastTs=0; updateReplayUI(); return; }
+  if(state.tab!=='replay'){ replay.playing=false; replayLastTs=0; updateReplayUI(); return; }
   if(!replayLastTs) replayLastTs=ts;
   const dt=(ts-replayLastTs)/1000; replayLastTs=ts;
   const sp=replaySpan(); if(!sp){ replay.playing=false; return; }
