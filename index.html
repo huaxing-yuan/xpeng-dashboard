@@ -1894,7 +1894,7 @@ function drawCockpit(ctx,W,H,r,cache){
   const gradeNow=gradeAtDist(path,dNow);
   const baseHorizon=H*0.36;
   // 上坡时视线抬高 → 地平线在画面中下移；下坡相反
-  const pitchShift=clamp(gradeNow,-0.12,0.12)*H*1.3;
+  const pitchShift=clamp(gradeNow,-0.12,0.12)*H*1.9;
   const horizon=baseHorizon+pitchShift;
   const camH=1.25, zNear=3.5;
   const laneHalf=3.25, laneShift=1.6;   // 车辆位于右侧车道中心
@@ -1915,7 +1915,7 @@ function drawCockpit(ctx,W,H,r,cache){
   }
   ctx.lineTo(W,horizon); ctx.closePath();
   ctx.fillStyle='rgba(8,14,26,.62)'; ctx.fill();
-  ctx.strokeStyle='rgba(140,170,220,.16)'; ctx.lineWidth=1;
+  ctx.strokeStyle='rgba(150,180,230,.28)'; ctx.lineWidth=1;
   ctx.beginPath(); ctx.moveTo(0,horizon); ctx.lineTo(W,horizon); ctx.stroke();
 
   grad=ctx.createLinearGradient(0,horizon,0,H);
@@ -1962,7 +1962,7 @@ function drawCockpit(ctx,W,H,r,cache){
   }
   ctx.closePath();
   grad=ctx.createLinearGradient(0,horizon,0,H);
-  grad.addColorStop(0,'rgba(38,52,80,.95)');
+  grad.addColorStop(0,'#26344f');
   grad.addColorStop(.5,'#151f33');
   grad.addColorStop(1,'#0d1422');
   ctx.fillStyle=grad; ctx.fill();
@@ -2065,9 +2065,9 @@ function drawCockpit(ctx,W,H,r,cache){
 
   // 地平线雾化：让远处路面融进背景，消除闪烁
   const haze=ctx.createLinearGradient(0,horizon-6,0,horizon+80);
-  haze.addColorStop(0,'rgba(11,19,34,.9)');
+  haze.addColorStop(0,'rgba(11,19,34,.55)');
   haze.addColorStop(1,'rgba(11,19,34,0)');
-  ctx.fillStyle=haze; ctx.fillRect(0,horizon-6,W,86);
+  ctx.fillStyle=haze; ctx.fillRect(0,horizon-6,W,70);
 
   // 动感模糊：向灭点方向叠加一层轻微缩放残影
   if(speed>4){
