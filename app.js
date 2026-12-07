@@ -1287,7 +1287,7 @@ function replayTrace(sp){
           const steer=(r.steer===null||r.steer===undefined)?null:r.steer;
           const vMps=Math.max(1,vv/3.6);
           let k;
-          if(steer!==null) k=clamp(-steer/540*(1/10.8),-0.04,0.04);
+          if(steer!==null) k=clamp(-steer,-540,540)/540*(1/10.8);
           else if(lat!==null && vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
           else k=0;
           path.push({t:r.t,d,sd,k,v:vv,g:gname,sl:slope});
@@ -1398,16 +1398,24 @@ function sampleRow(t){
   return o;
 }
 
-function curvAtDist(path,target){
+function curvAtDist(path,target,tRef){
   if(!path.length) return 0;
   if(target<=path[0].d) return path[0].k;
   if(target>=path[path.length-1].d) return path[path.length-1].k;
   let lo=0, hi=path.length-1;
   while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].d<target) lo=mid+1; else hi=mid; }
-  const WIN=3;
-  let sum=0, cnt=0;
-  for(let i=lo;i<path.length && path[i].d<=target+WIN;i++){ sum+=path[i].k; cnt++; }
-  for(let i=lo-1;i>=0 && path[i].d>=target-WIN;i--){ sum+=path[i].k; cnt++; }
+  const WIN=1.2;
+  let sum=0, cnt=0, nearSum=0, nearCnt=0, best=1e9, bestK=path[lo].k;
+  const take=i=>{
+    const p=path[i];
+    if(tRef===null || tRef===undefined){ sum+=p.k; cnt++; return; }
+    const dt=Math.abs(p.t-tRef);
+    if(dt<best){ best=dt; bestK=p.k; }
+    if(dt<=1.5){ nearSum+=p.k; nearCnt++; }
+  };
+  for(let i=lo;i<path.length && path[i].d<=target+WIN;i++) take(i);
+  for(let i=lo-1;i>=0 && path[i].d>=target-WIN;i--) take(i);
+  if(tRef!==null && tRef!==undefined) return nearCnt?nearSum/nearCnt:bestK;
   return cnt?sum/cnt:path[lo].k;
 }
 
@@ -1624,7 +1632,7 @@ function drawCockpit(ctx,W,H,r,cache){
   replay.pitch=pitchShift;
   const horizon=baseHorizon+pitchShift;
   const camH=1.25, zNear=3.5;
-  const laneHalf=3.25, laneShift=1.6;   // 车辆位于右侧车道中心
+  const laneHalf=1.75, laneShift=0;      // 车道 3.5 m, 车宽 2 m
   const f=(H-baseHorizon)*zNear/camH;
   const cx=W/2;
 
@@ -1656,7 +1664,7 @@ function drawCockpit(ctx,W,H,r,cache){
   const scrollD=scrollAtTime(path,replay.t);
   replay.roadDist=dNow;
   replay.signedDist=scrollD;
-  replay.curv=curvAtDist(path,dNow);
+  replay.curv=curvAtDist(path,dNow,replay.t);
 
   // 车身侧倾：G 越大，地平线倾斜越明显
   const roll=clamp(lat/(isG?0.35:3.5),-1,1)*0.045;
@@ -1669,7 +1677,7 @@ function drawCockpit(ctx,W,H,r,cache){
   let z=1.6, x=0, theta=0, elev=0;
   while(z<170){
     const dz=Math.max(0.4,z*0.06);
-    theta+=curvAtDist(path,dNow+z)*dz;
+    theta+=curvAtDist(path,dNow+z,replay.t+z/Math.max(2,(speed||0)/3.6))*dz;
     x+=Math.sin(theta)*dz;
     elev+=gradeAtDist(path,dNow+z)*1.6*dz;
     const scale=f/z;
