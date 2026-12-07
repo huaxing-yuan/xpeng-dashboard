@@ -1636,7 +1636,9 @@ function gradeAtDist(path,target){
   if(target>=path[path.length-1].d) return path[path.length-1].grs||0;
   let lo=0, hi=path.length-1;
   while(lo<hi){ const mid=(lo+hi)>>1; if(path[mid].d<target) lo=mid+1; else hi=mid; }
-  return path[lo].grs||0;
+  const b=path[lo], a=path[lo-1]||b;
+  const f=b.d===a.d?1:clamp((target-a.d)/(b.d-a.d),0,1);
+  return (a.grs||0)+((b.grs||0)-(a.grs||0))*f;
 }
 
 function scrollAtTime(path,t){
@@ -1895,6 +1897,7 @@ function drawCockpit(ctx,W,H,r,cache){
   const baseHorizon=H*0.36;
   // 上坡时视线抬高 → 地平线在画面中下移；下坡相反
   const pitchShift=clamp(gradeNow,-0.12,0.12)*H*1.9;
+  replay.pitch=pitchShift;
   const horizon=baseHorizon+pitchShift;
   const camH=1.25, zNear=3.5;
   const laneHalf=3.25, laneShift=1.6;   // 车辆位于右侧车道中心
