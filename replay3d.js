@@ -1,0 +1,1067 @@
+(() => {
+'use strict';
+
+/* ============================================================
+   3D 行程回放(Three.js PoC)
+   - 与主看板相同的 CSV 字段识别 / 合并 / 行程切分
+   - 道路按真实曲率(方向盘 540° → 10.8 m 转弯半径)生成
+   - 时间决定太阳/月亮位置、天色、天气与车灯
+   ============================================================ */
+
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const lerp=(a,b,f)=>a+(b-a)*f;
+const TAU=Math.PI*2;
+function fmtClock(t){ const d=new Date(t*1000); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0'); }
+function fmtDate(t){ const d=new Date(t*1000); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function fmtDur(s){ s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60; return h?`${h}小时${m}分`:(m?`${m}分${ss}秒`:`${ss}秒`); }
+
+/* ---------------- CSV ---------------- */
+function parseCSV(text){
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  const nl=text.indexOf('\n');
+  const head=nl>=0?text.slice(0,nl):text;
+  let delim=',';
+  const counts={ ',':(head.match(/,/g)||[]).length, ';':(head.match(/;/g)||[]).length, '\t':(head.match(/\t/g)||[]).length };
+  for(const d of [';','\t']) if(counts[d]>counts[delim]) delim=d;
+  const rows=[]; let row=[], field='', inQ=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(inQ){
+      if(ch==='"'){ if(text[i+1]==='"'){ field+='"'; i++; } else inQ=false; }
+      else field+=ch;
+    } else {
+      if(ch==='"') inQ=true;
+      else if(ch===delim){ row.push(field); field=''; }
+      else if(ch==='\n'){ row.push(field); rows.push(row); row=[]; field=''; }
+      else if(ch==='\r'){ /* skip */ }
+      else field+=ch;
+    }
+  }
+  if(field.length||row.length){ row.push(field); rows.push(row); }
+  if(!rows.length) return [];
+  const header=rows[0].map(h=>h.trim());
+  const out=[];
+  for(let i=1;i<rows.length;i++){
+    const r=rows[i];
+    if(r.length===1&&r[0]==='') continue;
+    const o={};
+    for(let j=0;j<header.length;j++) o[header[j]]=r[j]===undefined?'':r[j];
+    out.push(o);
+  }
+  return out;
+}
+
+const TIME_ALIASES=['timer','timestamp','time','ts','collect_time','collecttime','datetime','date_time','log_time','logtime','event_time','eventtime','gps_time','gpstime','record_time','recordtime'];
+const TIME_PATTERNS=[/^timer$/i,/^time(stamp)?$/i,/time.?stamp/i,/^ts([(_].*)?$/i,/date.?time/i,/collect.?time/i,/log.?time/i,/event.?time/i,/record.?time/i,/^time$/i,/时间/i];
+function normKey(s){ return String(s||'').toLowerCase().replace(/[\s_\-./]/g,''); }
+function findColIn(header,aliases,patterns,used){
+  const map=new Map(header.map(h=>[normKey(h),h]));
+  for(const a of aliases){ const h=map.get(normKey(a)); if(h&&!used.has(h)) return h; }
+  for(const p of patterns){ for(const h of header){ if(!used.has(h)&&p.test(h)) return h; } }
+  return null;
+}
+
+const FIELD_ALIASES={
+  operation:{
+    speed:[['esp_vehspd','vehspd','vehicle_speed','vehiclespeed','gps_vehspd','can_vehspd','speed','veh_speed'],[/vehicle.*speed/i,/veh.*spd/i,/^speed$/i,/车速/]],
+    longAcc:[['esp_vehlongaccel','vehlongaccel','long_accel','longitudinal_acceleration'],[/long.*acc/i,/accel.*long/i,/纵向/]],
+    latAcc:[['esp_vehlateralaccel','vehlateralaccel','lat_accel','lateral_acceleration'],[/lat.*acc/i,/lateral.*acc/i,/横向/]],
+    steer:[['eps_steeringangle','steeringangle','steering_angle','steer_angle','steeringwheelangle'],[/steer.*angle/i,/steering.*angle/i,/方向盘.*角/i]],
+    accPedal:[['ldcu_accpedalsig','accpedal','acc_pedal','acceleratorpedal','accelerator_pedal'],[/acc.*pedal/i,/accelerator/i,/油门/]],
+    brake:[['ldcu_brkpedalst','brkpedalst','brakepedal','brake_pedal','brakestatus','brake_status'],[/brk.*pedal/i,/brake.*pedal/i,/brake.*status/i,/刹车/]],
+    gear:[['ldcu_currentgearlev','currentgear','gear','gearposition','gear_position'],[/gear/i,/挡位/]]
+  },
+  energy:{
+    soc:[['ldcu_bms_soc_disp','bms_soc','soc','stateofcharge','state_of_charge','battery_soc','batt_soc','battlevel'],[/soc/i,/state.*of.*charge/i,/battery.*level/i,/电量/]],
+    power:[['bms_battpwr','battpower','battery_power','packpower','pack_power'],[/batt.*pwr/i,/battery.*power/i]],
+    rpm:[['ipur_actrotspd','ipuf_actrotspd','motor_speed','motorrpm','rotspd','rpm'],[/rot.*spd/i,/motor.*spd/i,/rpm/i,/转速/]],
+    torque:[['ipur_acttorq','ipuf_acttorq','motor_torque','torque'],[/torq/i,/扭矩/]],
+    volt:[['bms_battvolt','battvolt','battery_voltage','packvoltage','pack_voltage','hvvolt'],[/batt.*volt/i,/battery.*volt/i,/pack.*volt/i,/电压/]],
+    curr:[['bms_battcurr','battcurr','battery_current','packcurrent','pack_current','hvcurrent'],[/batt.*curr/i,/battery.*curr/i,/pack.*curr/i,/电流/]]
+  },
+  status:{}
+};
+const RANGE={
+  speed:[0,300], longAcc:[-30,30], latAcc:[-30,30],
+  steer:[-1200,1200], accPedal:[0,100], brake:[0,100], gear:[0,10],
+  soc:[0,100], power:[-1e6,1e6], rpm:[0,30000], torque:[-2000,2000], volt:[0,1e6], curr:[-1e6,1e6]
+};
+const BAD={ speed:[255], soc:[255], volt:[1023], curr:[1023] };
+const ALL_KEYS=Object.keys(RANGE);
+
+function buildColMap(type,header){
+  const defs=FIELD_ALIASES[type]||{};
+  const used=new Set(); const out={};
+  for(const field of Object.keys(defs)){
+    const d=defs[field];
+    const col=findColIn(header,d[0]||[],d[1]||[],used);
+    if(col){ out[field]=col; used.add(col); }
+  }
+  return out;
+}
+
+function detectScales(rows,cols){
+  const samples={};
+  const step=Math.max(1,Math.floor(rows.length/500));
+  const keys=Object.keys(cols);
+  for(let i=0;i<rows.length;i+=step){
+    const src=rows[i];
+    for(const key of keys){
+      const raw=src[cols[key]];
+      if(raw===undefined||raw===null) continue;
+      const str=String(raw).trim(); if(!str) continue;
+      const n=Number(str); if(!Number.isFinite(n)) continue;
+      const bad=BAD[key]; if(bad&&bad.some(b=>Math.abs(n-b)<1e-6)) continue;
+      const r=RANGE[key]; if(r&&(n<r[0]||n>r[1])) continue;
+      (samples[key]||(samples[key]=[])).push(n);
+    }
+  }
+  const median=a=>{ const b=a.slice().sort((x,y)=>x-y); return b[b.length>>1]; };
+  const maxOf=a=>a.reduce((m,v)=>v>m?v:m,-Infinity);
+  const maxAbs=a=>a.reduce((m,v)=>Math.max(m,Math.abs(v)),0);
+  const scales={};
+  for(const key of Object.keys(samples)){
+    const a=samples[key];
+    if(key==='soc'){ if(maxOf(a)>0.2&&maxOf(a)<=1.05) scales.soc=100; }
+    else if(key==='volt'){ if(median(a)>5000) scales.volt=0.001; }
+    else if(key==='curr'){ if(maxAbs(a)>5000) scales.curr=0.001; }
+    else if(key==='power'){ if(maxOf(a)>1000) scales.power=0.001; }
+  }
+  return scales;
+}
+
+function fileType(name,header){
+  const n=name.toLowerCase();
+  if(/operation|driving|行车|驾驶/.test(n)) return 'operation';
+  if(/power|energy|电池|能量/.test(n)) return 'energy';
+  if(/status|body|车身|状态/.test(n)) return 'status';
+  const h=header.join(',').toLowerCase();
+  if(/esp_vehspd|steer/.test(h)) return 'operation';
+  if(/soc|volt|curr|torq/.test(h)) return 'energy';
+  return 'status';
+}
+
+/* ---------------- 合并 ---------------- */
+const datasets=[];
+const data={ rows:[], gap:180, driveSessions:[], gearMap:new Map() };
+
+function computeGap(rows){
+  if(rows.length<2) return 180;
+  const ds=[];
+  const step=Math.max(1,Math.floor(rows.length/8000));
+  for(let i=step;i<rows.length;i+=step){
+    const d=rows[i].t-rows[i-step].t;
+    if(d>0&&d<=7200) ds.push(d/step);
+  }
+  if(!ds.length) return 180;
+  ds.sort((a,b)=>a-b);
+  const med=ds[ds.length>>1];
+  return clamp(Math.round(Math.max(180,med*6)),180,1800);
+}
+
+function buildData(){
+  const map=new Map();
+  for(const ds of datasets){
+    for(const src of ds.rows){
+      const raw=src[ds.timeCol];
+      if(raw===undefined||raw===null||String(raw).trim()==='') continue;
+      let t=Number(raw);
+      if(!Number.isFinite(t)) continue;
+      if(t>1e12) t/=1000;
+      let row=map.get(t);
+      if(!row){ row={t}; map.set(t,row); }
+      for(const key of Object.keys(ds.cols)){
+        const rawV=src[ds.cols[key]];
+        if(rawV===undefined||rawV===null) continue;
+        const str=String(rawV).trim(); if(!str) continue;
+        let n=Number(str); if(!Number.isFinite(n)) continue;
+        const bad=BAD[key]; if(bad&&bad.some(b=>Math.abs(n-b)<1e-6)) continue;
+        const r=RANGE[key]; if(r&&(n<r[0]||n>r[1])) continue;
+        if(ds.scales[key]) n*=ds.scales[key];
+        if(row[key]===undefined||row[key]===null) row[key]=n;
+        if(key==='gear'&&/^[PRNDSEB]$/i.test(str)) row.gearRaw=str.toUpperCase();
+      }
+    }
+  }
+  const rows=[...map.values()].sort((a,b)=>a.t-b.t);
+  data.rows=rows;
+  data.gap=computeGap(rows);
+  for(let i=1;i<rows.length;i++){
+    if(rows[i].t-rows[i-1].t>data.gap) continue;
+    for(const k of ALL_KEYS){
+      if((rows[i][k]===null||rows[i][k]===undefined)&&rows[i-1][k]!==null&&rows[i-1][k]!==undefined) rows[i][k]=rows[i-1][k];
+    }
+  }
+  for(const r of rows){
+    if(r.power===null||r.power===undefined){
+      if(r.volt!==null&&r.volt!==undefined&&r.curr!==null&&r.curr!==undefined){
+        const p=r.volt*r.curr/1000;
+        if(p>=-400&&p<=400) r.power=p;
+      }
+    }
+  }
+  // 挡位映射(纯数字编码时按数据特征推断)
+  data.gearMap=new Map();
+  {
+    const stat=new Map();
+    for(const r of rows){
+      if(r.gear===null||r.gear===undefined) continue;
+      const k=Math.round(r.gear);
+      let x=stat.get(k);
+      if(!x){ x={n:0,moving:0,vmax:0,letter:null}; stat.set(k,x); }
+      x.n++;
+      const v=r.speed;
+      if(v!==null&&v!==undefined){ if(v>=1) x.moving++; if(v>x.vmax) x.vmax=v; }
+      if(r.gearRaw&&/^[PRNDSEB]$/.test(r.gearRaw)) x.letter=r.gearRaw;
+    }
+    const entries=[...stat.entries()];
+    if(entries.length){
+      entries.sort((a,b)=>b[1].vmax-a[1].vmax);
+      const d=entries[0];
+      data.gearMap.set(d[0], d[1].letter||'D');
+      const rest=entries.slice(1);
+      const p=rest.filter(e=>e[1].moving===0).sort((a,b)=>b[1].n-a[1].n)[0]||rest[0];
+      if(p) data.gearMap.set(p[0], p[1].letter||'P');
+      const others=rest.filter(e=>e!==p);
+      const rr=others.slice().sort((a,b)=>b[1].moving-a[1].moving)[0];
+      if(rr&&rr[1].moving>0) data.gearMap.set(rr[0], rr[1].letter||'R');
+      for(const e of others){ if(!data.gearMap.has(e[0])) data.gearMap.set(e[0], e[1].letter||'N'); }
+    }
+  }
+  // 行驶会话
+  data.driveSessions=[];
+  let segStart=0;
+  for(let i=1;i<=rows.length;i++){
+    if(i===rows.length||rows[i].t-rows[i-1].t>data.gap){
+      let fi=-1, li=-1;
+      for(let k=segStart;k<i;k++){
+        const v=rows[k].speed;
+        if(v!==null&&v!==undefined&&v>=1){ if(fi<0) fi=k; li=k; }
+      }
+      if(fi>=0&&li>fi){
+        let maxSpeed=0;
+        for(let k=fi;k<=li;k++){ const v=rows[k].speed; if(v!==null&&v!==undefined&&v>maxSpeed) maxSpeed=v; }
+        data.driveSessions.push({ a:rows[fi].t, b:rows[li].t, i0:fi, i1:li, maxSpeed });
+      }
+      segStart=i;
+    }
+  }
+}
+function gearName(v){
+  if(v===null||v===undefined) return '';
+  return data.gearMap.get(Math.round(v))||'';
+}
+
+/* ---------------- 路径(曲率/距离/世界坐标) ---------------- */
+const TRACE={ key:null, path:[], stops:[], lcs:[], total:0 };
+function replayTrace(sp){
+  if(TRACE.key===sp.a) return TRACE;
+  const rows=data.rows;
+  const gmax=(()=>{ let m=0; for(let i=sp.i0;i<=sp.i1;i++){ const r=rows[i]; for(const x of [r.latAcc,r.longAcc]) if(x!==null&&x!==undefined) m=Math.max(m,Math.abs(x)); } return m; })();
+  const isG=gmax<=2;
+  const path=[]; let d=0, prev=null;
+  for(let i=sp.i0;i<=sp.i1;i++){
+    const r=rows[i];
+    if(prev){
+      const dt=r.t-prev.t;
+      if(dt>0&&dt<=data.gap){
+        const v0=prev.speed, v1=r.speed;
+        const vv=(v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined)?(v0+v1)/2
+               :(v0!==null&&v0!==undefined)?v0
+               :(v1!==null&&v1!==undefined)?v1:null;
+        if(vv!==null&&vv>=0){
+          const dd=vv/3.6*dt;
+          d+=dd;
+          const steer=(r.steer===null||r.steer===undefined)?null:r.steer;
+          const lat=(r.latAcc===null||r.latAcc===undefined)?null:r.latAcc;
+          const vMps=Math.max(1,vv/3.6);
+          let k;
+          if(steer!==null) k=clamp(-steer,-540,540)/540*(1/10.8);
+          else if(lat!==null&&vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
+          else k=0;
+          let slope=0;
+          const a0=(prev.longAcc===null||prev.longAcc===undefined)?null:prev.longAcc;
+          const a1=(r.longAcc===null||r.longAcc===undefined)?null:r.longAcc;
+          const aRaw=(a0!==null&&a1!==null)?(a0+a1)/2:(a0!==null?a0:a1);
+          if(aRaw!==null&&v0!==null&&v0!==undefined&&v1!==null&&v1!==undefined){
+            const acc=aRaw*(isG?9.81:1);
+            const dvdt=((v1-v0)/3.6)/dt;
+            slope=Math.asin(clamp((acc-dvdt)/9.81,-1,1));
+          }
+          path.push({ t:r.t, d, k, v:vv, g:gearName(r.gear), la:lat, sl:slope, soc:(r.soc===null||r.soc===undefined)?null:r.soc });
+        }
+      }
+    }
+    prev=r;
+  }
+  // 坡度平滑
+  {
+    const SW=12;
+    const slopes=path.map(e=>e.sl);
+    for(let i=0;i<path.length;i++){
+      let sum=0, cnt=0;
+      for(let j=Math.max(0,i-SW);j<=Math.min(path.length-1,i+SW);j++){ sum+=slopes[j]; cnt++; }
+      path[i].sl=clamp(sum/cnt,-0.12,0.12);
+    }
+  }
+  // 世界坐标: x 右, z 前(初始朝 -z), th 航向
+  {
+    let x=0, z=0, th=0, y=0, pd=0;
+    for(const e of path){
+      const dd=e.d-pd; pd=e.d;
+      th+=e.k*dd;
+      x+=Math.sin(th)*dd;
+      z-=Math.cos(th)*dd;
+      y+=e.sl*dd;
+      e.x=x; e.z=z; e.th=th; e.y=y;
+    }
+  }
+  // 停车
+  const stops=[];
+  let run=null;
+  for(const e of path){
+    if(e.v<1){
+      if(!run) run={t0:e.t,d0:e.d,t1:e.t,d1:e.d,g:new Set()};
+      else { run.t1=e.t; run.d1=e.d; }
+      if(e.g) run.g.add(e.g);
+    } else if(run){ if(run.t1-run.t0>=4) stops.push(run); run=null; }
+  }
+  if(run&&run.t1-run.t0>=4) stops.push(run);
+  // 走走停停的拥堵
+  for(const st of stops) st.jam=false;
+  for(let i=0;i<stops.length;){
+    let j=i;
+    while(j+1<stops.length){
+      const a=stops[j], b=stops[j+1];
+      if(a.g.has('R')||a.g.has('P')||b.g.has('R')||b.g.has('P')) break;
+      let vmax=0;
+      for(const e of path){ if(e.t>=a.t1&&e.t<=b.t0) vmax=Math.max(vmax,e.v); }
+      if(b.t0-a.t1<=60&&b.d0-a.d1<=150&&b.d0-a.d1>=6&&vmax>=8&&vmax<=30) j++; else break;
+    }
+    if(j-i>=2) for(let kk=i;kk<=j;kk++) stops[kk].jam=true;
+    i=Math.max(j,i+1);
+  }
+  // 换道(G 脉冲 + 方向盘方向)
+  const lcs=[];
+  {
+    const gth=isG?0.10:1.0;
+    let rr=null;
+    const close=()=>{
+      if(rr&&rr.t1-rr.t0>=0.8&&rr.t1-rr.t0<=5){
+        const tm=(rr.t0+rr.t1)/2, kMean=rr.kSum/rr.n;
+        const dir=kMean>0.0004?-1:(kMean<-0.0004?1:0);
+        if(dir) lcs.push({tm,dir});
+      }
+      rr=null;
+    };
+    for(const e of path){
+      if(e.v<45||e.la===null||e.la===undefined){ close(); continue; }
+      if(Math.abs(e.la)>=gth){
+        if(rr&&e.t-rr.t1<=2){ rr.t1=e.t; rr.kSum+=e.k; rr.n++; }
+        else { close(); rr={t0:e.t,t1:e.t,kSum:e.k,n:1}; }
+      } else if(rr&&e.t-rr.t1>1.2) close();
+    }
+    close();
+  }
+  TRACE.key=sp.a; TRACE.path=path; TRACE.stops=stops; TRACE.lcs=lcs; TRACE.total=d;
+  sp.distKm=d/1000;
+  sp.movingS=path.reduce((n,e)=>n+(e.v>=1?1:0),0);
+  return TRACE;
+}
+
+function distAtTime(P,t){
+  if(!P.length) return 0;
+  if(t<=P[0].t) return 0;
+  if(t>=P[P.length-1].t) return P[P.length-1].d;
+  let lo=0, hi=P.length-1;
+  while(lo<hi){ const m=(lo+hi)>>1; if(P[m].t<t) lo=m+1; else hi=m; }
+  const b=P[lo], a=P[lo-1]||b;
+  const f=b.t===a.t?1:clamp((t-a.t)/(b.t-a.t),0,1);
+  return a.d+(b.d-a.d)*f;
+}
+function pathAt(d){
+  const P=TRACE.path;
+  if(!P.length) return {x:0,z:0,th:0,y:0,d:0};
+  if(d<=P[0].d){ const e=P[0]; return {x:e.x,z:e.z,th:e.th,y:e.y,d:e.d}; }
+  if(d>=P[P.length-1].d){ const e=P[P.length-1]; return {x:e.x,z:e.z,th:e.th,y:e.y,d:e.d}; }
+  let lo=0, hi=P.length-1;
+  while(lo<hi){ const m=(lo+hi)>>1; if(P[m].d<d) lo=m+1; else hi=m; }
+  const b=P[lo], a=P[lo-1]||b;
+  const f=b.d===a.d?1:clamp((d-a.d)/(b.d-a.d),0,1);
+  return { x:lerp(a.x,b.x,f), z:lerp(a.z,b.z,f), th:lerp(a.th,b.th,f), y:lerp(a.y,b.y,f), d };
+}
+function gradeAt(d){
+  const P=TRACE.path;
+  if(!P.length) return 0;
+  if(d<=P[0].d) return P[0].sl;
+  if(d>=P[P.length-1].d) return P[P.length-1].sl;
+  let lo=0, hi=P.length-1;
+  while(lo<hi){ const m=(lo+hi)>>1; if(P[m].d<d) lo=m+1; else hi=m; }
+  const b=P[lo], a=P[lo-1]||b;
+  const f=b.d===a.d?1:clamp((d-a.d)/(b.d-a.d),0,1);
+  return lerp(a.sl,b.sl,f);
+}
+function speedAtTime(t){
+  const rows=data.rows;
+  const sp=replaySpan(); if(!sp) return 0;
+  let lo=sp.i0, hi=sp.i1;
+  while(lo<hi){ const m=(lo+hi)>>1; if(rows[m].t<t) lo=m+1; else hi=m; }
+  const b=rows[lo], a=rows[Math.max(sp.i0,lo-1)];
+  const f=b.t===a.t?1:clamp((t-a.t)/(b.t-a.t),0,1);
+  const va=(a.speed===null||a.speed===undefined)?0:a.speed;
+  const vb=(b.speed===null||b.speed===undefined)?0:b.speed;
+  return lerp(va,vb,f);
+}
+
+/* ============================================================
+   Three.js 场景
+   ============================================================ */
+const stage=document.getElementById('stage');
+const renderer=new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio||1));
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.05;
+stage.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(62, 1, 0.1, 1600);
+camera.rotation.order='YXZ';
+scene.add(camera);
+
+/* ---- 天空 ---- */
+const skyUniforms={
+  top:{ value:new THREE.Color('#050a18') },
+  horizon:{ value:new THREE.Color('#0c1730') },
+  sunDir:{ value:new THREE.Vector3(0,1,0) },
+  sunColor:{ value:new THREE.Color('#ffffff') },
+  moonDir:{ value:new THREE.Vector3(0,-1,0) },
+  moonColor:{ value:new THREE.Color('#cfd8ff') }
+};
+const skyMesh=new THREE.Mesh(
+  new THREE.SphereGeometry(700, 32, 16),
+  new THREE.ShaderMaterial({
+    uniforms:skyUniforms,
+    side:THREE.BackSide, depthWrite:false, fog:false,
+    vertexShader:`varying vec3 vDir; void main(){ vDir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader:`
+      uniform vec3 top, horizon, sunColor, moonColor;
+      uniform vec3 sunDir, moonDir;
+      varying vec3 vDir;
+      void main(){
+        vec3 d=normalize(vDir);
+        float h=clamp(d.y*1.4+0.06,0.0,1.0);
+        vec3 col=mix(horizon, top, pow(h,0.7));
+        float sd=max(dot(d, normalize(sunDir)),0.0);
+        col+=sunColor*(pow(sd,600.0)*2.0+pow(sd,12.0)*0.18);
+        float md=max(dot(d, normalize(moonDir)),0.0);
+        col+=moonColor*(pow(md,900.0)*1.6+pow(md,24.0)*0.10);
+        gl_FragColor=vec4(col,1.0);
+      }`
+  })
+);
+skyMesh.frustumCulled=false;
+scene.add(skyMesh);
+
+/* ---- 星空 ---- */
+{
+  const n=900, pos=new Float32Array(n*3);
+  for(let i=0;i<n;i++){
+    const u=Math.random()*TAU, v=Math.random()*0.75+0.05;
+    const rr=680;
+    pos[i*3]=Math.cos(u)*Math.cos(v)*rr;
+    pos[i*3+1]=Math.sin(v)*rr;
+    pos[i*3+2]=Math.sin(u)*Math.cos(v)*rr;
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  var stars=new THREE.Points(g, new THREE.PointsMaterial({ color:0xdfe8ff, size:1.6, sizeAttenuation:false, transparent:true, opacity:0, depthWrite:false }));
+  stars.frustumCulled=false;
+  scene.add(stars);
+}
+
+/* ---- 灯光 ---- */
+const sunLight=new THREE.DirectionalLight(0xffffff, 0);
+sunLight.position.set(100,200,100);
+scene.add(sunLight);
+const moonLight=new THREE.DirectionalLight(0x9fb4e0, 0);
+scene.add(moonLight);
+const hemi=new THREE.HemisphereLight(0x334466, 0x1a1f16, 0.4);
+scene.add(hemi);
+
+/* ---- 雾 ---- */
+scene.fog=new THREE.Fog(0x0c1730, 90, 420);
+
+/* ---- 地面 / 远山 ---- */
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(3000,3000), new THREE.MeshStandardMaterial({ color:0x18211a, roughness:1 }));
+ground.rotation.x=-Math.PI/2;
+ground.position.y=-0.05;
+scene.add(ground);
+
+const hills=new THREE.Group();
+{
+  const mat=new THREE.MeshStandardMaterial({ color:0x121c29, roughness:1 });
+  for(let i=0;i<16;i++){
+    const a=i/16*TAU+Math.random()*0.2;
+    const rr=330+Math.random()*160;
+    const h=30+Math.random()*70;
+    const cone=new THREE.Mesh(new THREE.ConeGeometry(90+Math.random()*120, h, 6), mat);
+    cone.position.set(Math.cos(a)*rr, h/2-2, Math.sin(a)*rr);
+    cone.rotation.y=Math.random()*TAU;
+    hills.add(cone);
+  }
+}
+scene.add(hills);
+
+/* ---- 道路 ---- */
+const MAXS=170;
+const roadGeo=new THREE.BufferGeometry();
+{
+  const pos=new Float32Array(MAXS*2*3);
+  const uv=new Float32Array(MAXS*2*2);
+  const idx=[];
+  for(let i=0;i<MAXS-1;i++){ const a=i*2; idx.push(a,a+1,a+2, a+1,a+3,a+2); }
+  const pAttr=new THREE.BufferAttribute(pos,3); pAttr.setUsage(THREE.DynamicDrawUsage);
+  const uAttr=new THREE.BufferAttribute(uv,2); uAttr.setUsage(THREE.DynamicDrawUsage);
+  roadGeo.setIndex(idx);
+  roadGeo.setAttribute('position', pAttr);
+  roadGeo.setAttribute('uv', uAttr);
+}
+function makeRoadTexture(){
+  const c=document.createElement('canvas'); c.width=256; c.height=512;
+  const g=c.getContext('2d');
+  g.fillStyle='#2b2e34'; g.fillRect(0,0,256,512);
+  for(let i=0;i<9000;i++){
+    const x=Math.random()*256, y=Math.random()*512;
+    const v=34+Math.random()*26;
+    g.fillStyle=`rgba(${v},${v},${v+2},${0.35+Math.random()*0.4})`;
+    g.fillRect(x,y,1+Math.random()*2,1+Math.random()*2);
+  }
+  // 轻微的车辙磨损
+  for(const u of [0.30,0.70]){
+    const grd=g.createLinearGradient((u-0.09)*256,0,(u+0.09)*256,0);
+    grd.addColorStop(0,'rgba(0,0,0,0)'); grd.addColorStop(.5,'rgba(0,0,0,.18)'); grd.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=grd; g.fillRect((u-0.09)*256,0,0.18*256,512);
+  }
+  // 边线
+  g.fillStyle='rgba(232,238,246,.92)';
+  g.fillRect(0.035*256-2,0,4,512);
+  g.fillRect(0.965*256-2,0,4,512);
+  // 中间虚线(每个纹理周期 12 m,实线 4 m)
+  g.fillStyle='rgba(236,240,246,.88)';
+  g.fillRect(128-2,40,4,170);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=THREE.ClampToEdgeWrapping;
+  tex.wrapT=THREE.RepeatWrapping;
+  tex.anisotropy=8;
+  tex.encoding=THREE.sRGBEncoding;
+  return tex;
+}
+const roadMat=new THREE.MeshStandardMaterial({ map:makeRoadTexture(), roughness:0.93, metalness:0.02 });
+const roadMesh=new THREE.Mesh(roadGeo, roadMat);
+roadMesh.frustumCulled=false;
+scene.add(roadMesh);
+
+/* ---- 前灯光斑(夜间) ---- */
+const POOLS=60;
+const poolGeo=new THREE.BufferGeometry();
+{
+  const pos=new Float32Array(POOLS*2*3);
+  const uv=new Float32Array(POOLS*2*2);
+  const idx=[];
+  for(let i=0;i<POOLS-1;i++){ const a=i*2; idx.push(a,a+1,a+2, a+1,a+3,a+2); }
+  const pAttr=new THREE.BufferAttribute(pos,3); pAttr.setUsage(THREE.DynamicDrawUsage);
+  const uAttr=new THREE.BufferAttribute(uv,2); uAttr.setUsage(THREE.DynamicDrawUsage);
+  poolGeo.setIndex(idx); poolGeo.setAttribute('position',pAttr); poolGeo.setAttribute('uv',uAttr);
+}
+function makePoolTexture(){
+  const c=document.createElement('canvas'); c.width=128; c.height=256;
+  const g=c.getContext('2d');
+  const img=g.createImageData(128,256);
+  for(let y=0;y<256;y++){
+    const v=1-y/256;                       // 上=远 下=近
+    const av=Math.pow(v,1.6)*0.9+0.1*v;
+    for(let x=0;x<128;x++){
+      const u=(x/128-0.5)*2;
+      const au=Math.exp(-u*u*2.2);
+      const a=Math.min(1, av*au);
+      const i=(y*128+x)*4;
+      img.data[i]=255; img.data[i+1]=238; img.data[i+2]=205; img.data[i+3]=Math.round(a*255);
+    }
+  }
+  g.putImageData(img,0,0);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=THREE.ClampToEdgeWrapping;
+  return tex;
+}
+const poolMat=new THREE.MeshBasicMaterial({ map:makePoolTexture(), transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, fog:false });
+const poolMesh=new THREE.Mesh(poolGeo, poolMat);
+poolMesh.frustumCulled=false;
+scene.add(poolMesh);
+
+/* ---- 车灯 ---- */
+function makeHeadlight(sx){
+  const sp=new THREE.SpotLight(0xfff0cf, 0, 90, 0.55, 0.6, 1.3);
+  sp.position.set(sx, 0.8, -0.2);
+  sp.target.position.set(sx*1.4, -0.2, -28);
+  camera.add(sp); camera.add(sp.target);
+  return sp;
+}
+const headL=makeHeadlight(-0.75), headR=makeHeadlight(0.75);
+
+/* ---- 路边物件(每段行程重建) ---- */
+const propGroup=new THREE.Group();
+scene.add(propGroup);
+let propMeshes=[];
+function disposeProps(){
+  for(const m of propMeshes){ propGroup.remove(m); if(m.geometry) m.geometry.dispose(); if(m.material) m.material.dispose(); }
+  propMeshes=[];
+}
+function buildProps(){
+  disposeProps();
+  const P=TRACE.path;
+  if(!P.length) return;
+  const total=TRACE.total;
+  const trees=[], lamps=[];
+  const rnd=(()=>{ let s=12345; return ()=>{ s=(s*1103515245+12345)&0x7fffffff; return s/0x7fffffff; }; })();
+  for(let d=10; d<total-10; d+=12.5){
+    for(const side of [-1,1]){
+      if(rnd()<0.14) continue;
+      const off=side*(3.9+rnd()*4.5);
+      const q=pathAt(d);
+      const x=q.x+Math.cos(q.th)*off;
+      const z=q.z+Math.sin(q.th)*off;
+      const y=q.y;
+      const slot=Math.round(d/12.5);
+      if((slot%8===3||slot%8===6)&&rnd()<0.8) lamps.push({x,y,z,rot:q.th+(side<0?0:Math.PI)});
+      else trees.push({x,y,z,s:0.7+rnd()*0.8,rot:rnd()*TAU});
+    }
+  }
+  const mk=(geo,mat,list,place)=>{
+    if(!list.length) return;
+    const im=new THREE.InstancedMesh(geo,mat,list.length);
+    const m=new THREE.Matrix4();
+    list.forEach((it,i)=>{ place(it,m); im.setMatrixAt(i,m); });
+    im.instanceMatrix.needsUpdate=true;
+    im.frustumCulled=false;
+    propGroup.add(im); propMeshes.push(im);
+  };
+  const trunkGeo=new THREE.CylinderGeometry(0.13,0.2,1.5,6); trunkGeo.translate(0,0.75,0);
+  const leafGeo=new THREE.ConeGeometry(1.45,4.4,7); leafGeo.translate(0,2.6,0);
+  const trunkMat=new THREE.MeshStandardMaterial({ color:0x3a2c20, roughness:1 });
+  const leafMat=new THREE.MeshStandardMaterial({ color:0x1f4a2c, roughness:1 });
+  const q=new THREE.Quaternion(), up=new THREE.Vector3(0,1,0);
+  mk(trunkGeo,trunkMat,trees,(it,m)=>{ m.compose(new THREE.Vector3(it.x,it.y,it.z), q.setFromAxisAngle(up,it.rot), new THREE.Vector3(it.s,it.s,it.s)); });
+  mk(leafGeo,leafMat,trees,(it,m)=>{ m.compose(new THREE.Vector3(it.x,it.y,it.z), q.setFromAxisAngle(up,it.rot), new THREE.Vector3(it.s,it.s,it.s)); });
+  const poleGeo=new THREE.CylinderGeometry(0.06,0.09,5.2,6); poleGeo.translate(0,2.6,0);
+  const headGeo=new THREE.BoxGeometry(0.55,0.14,0.3); headGeo.translate(0,5.25,0);
+  const poleMat=new THREE.MeshStandardMaterial({ color:0x4a5260, roughness:0.8 });
+  const lampMat=new THREE.MeshBasicMaterial({ color:0xffd9a0 });
+  mk(poleGeo,poleMat,lamps,(it,m)=>{ m.compose(new THREE.Vector3(it.x,it.y,it.z), q.setFromAxisAngle(up,it.rot), new THREE.Vector3(1,1,1)); });
+  mk(headGeo,lampMat,lamps,(it,m)=>{ m.compose(new THREE.Vector3(it.x,it.y,it.z), q.setFromAxisAngle(up,it.rot), new THREE.Vector3(1,1,1)); });
+}
+
+/* ---- 堵车车流 ---- */
+const jamGroup=new THREE.Group();
+scene.add(jamGroup);
+const jamCars=[];
+{
+  const bodyMat=new THREE.MeshStandardMaterial({ color:0x2c3446, roughness:0.6, metalness:0.2 });
+  const cabMat=new THREE.MeshStandardMaterial({ color:0x0f141d, roughness:0.4 });
+  const tailMat=new THREE.MeshBasicMaterial({ color:0xff3b30 });
+  for(let i=0;i<5;i++){
+    const grp=new THREE.Group();
+    const body=new THREE.Mesh(new THREE.BoxGeometry(1.8,0.55,4.3), bodyMat); body.position.y=0.55; grp.add(body);
+    const cab=new THREE.Mesh(new THREE.BoxGeometry(1.55,0.5,2.1), cabMat); cab.position.set(0,1.02,0.15); grp.add(cab);
+    for(const sx of [-0.62,0.62]){
+      const tl=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.06), tailMat); tl.position.set(sx,0.68,2.16); grp.add(tl);
+    }
+    grp.visible=false;
+    jamGroup.add(grp); jamCars.push(grp);
+  }
+}
+const JAM_Z=[9,15,23,33,46];
+
+/* ---- 雨 ---- */
+const RAIN_N=900;
+const rainGeo=new THREE.BufferGeometry();
+const rainPos=new Float32Array(RAIN_N*2*3);
+const rainDrops=[];
+for(let i=0;i<RAIN_N;i++) rainDrops.push({ x:(Math.random()-0.5)*44, y:Math.random()*20, z:(Math.random()-0.5)*44 });
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos,3).setUsage(THREE.DynamicDrawUsage));
+const rain=new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color:0x9fb4d8, transparent:true, opacity:0.35 }));
+rain.frustumCulled=false;
+scene.add(rain);
+
+/* ============================================================
+   时间 / 太阳 / 月亮 / 天气
+   ============================================================ */
+const LAT=35*Math.PI/180;
+function sunPos(date){
+  // 没有 GPS，按本机时区估算经度（每小时 15°），纬度取中纬度
+  const LON=-date.getTimezoneOffset()/60*15;
+  const start=new Date(date.getFullYear(),0,0);
+  const doy=Math.floor((date-start)/86400000);
+  const decl=23.44*Math.PI/180*Math.sin(TAU*(doy-81)/365);
+  const utcH=date.getUTCHours()+date.getUTCMinutes()/60+date.getUTCSeconds()/3600;
+  const solar=utcH+LON/15;
+  const H=(solar-12)*15*Math.PI/180;
+  const sinEl=Math.sin(LAT)*Math.sin(decl)+Math.cos(LAT)*Math.cos(decl)*Math.cos(H);
+  const el=Math.asin(clamp(sinEl,-1,1));
+  const cosAz=clamp((Math.sin(decl)-Math.sin(el)*Math.sin(LAT))/((Math.cos(el)*Math.cos(LAT))||1e-9),-1,1);
+  let az=Math.acos(cosAz);
+  if(Math.sin(H)>0) az=TAU-az;
+  return { el, az };
+}
+function dirFromElAz(el,az){
+  const ce=Math.cos(el);
+  return new THREE.Vector3(Math.sin(az)*ce, Math.sin(el), -Math.cos(az)*ce);
+}
+const SKY_KEYS=[
+  { el:-0.60, top:'#02040a', hor:'#070d1a', sun:'#000000', day:0 },
+  { el:-0.18, top:'#071022', hor:'#16233d', sun:'#000000', day:0 },
+  { el:-0.06, top:'#101a33', hor:'#4a3350', sun:'#7a4a30', day:0.05 },
+  { el: 0.02, top:'#1d2a52', hor:'#d06a3c', sun:'#ff9a52', day:0.2 },
+  { el: 0.10, top:'#274a7d', hor:'#f2a561', sun:'#ffb46b', day:0.45 },
+  { el: 0.30, top:'#2a63a8', hor:'#9dc0e6', sun:'#fff1d6', day:0.85 },
+  { el: 1.60, top:'#1f5ea8', hor:'#a9c9ea', sun:'#fff8ea', day:1 }
+];
+const C=(h)=>new THREE.Color(h);
+function skyAt(el){
+  let a=SKY_KEYS[0], b=SKY_KEYS[SKY_KEYS.length-1];
+  for(let i=0;i<SKY_KEYS.length-1;i++){
+    if(el>=SKY_KEYS[i].el&&el<=SKY_KEYS[i+1].el){ a=SKY_KEYS[i]; b=SKY_KEYS[i+1]; break; }
+  }
+  const f=clamp((el-a.el)/Math.max(1e-6,b.el-a.el),0,1);
+  return {
+    top:C(a.top).lerp(C(b.top),f),
+    hor:C(a.hor).lerp(C(b.hor),f),
+    sun:C(a.sun).lerp(C(b.sun),f),
+    day:lerp(a.day,b.day,f)
+  };
+}
+function autoWeather(dateMs){
+  const day=Math.floor(dateMs/86400000);
+  let h=(day*2654435761)>>>0;
+  h^=h>>>15; h=Math.imul(h,2246822519)>>>0; h^=h>>>13;
+  const m=h%100;
+  return m<58?'clear':m<76?'cloudy':m<90?'fog':'rain';
+}
+
+/* ============================================================
+   回放状态与 UI
+   ============================================================ */
+const replay={ t:0, playing:false, speed:10, lastTs:0, raf:null };
+let sp=null;
+let weatherMode='auto';
+let jamActive=false;
+let lanePos=0;
+
+function replaySpan(){ return sp; }
+function updateHUD(){
+  const left=document.getElementById('hudLeft');
+  const right=document.getElementById('hudRight');
+  if(!sp){ left.innerHTML=''; right.innerHTML=''; return; }
+  const v=speedAtTime(replay.t);
+  const w=currentWeather(replay.t);
+  const sun=sunPos(new Date(replay.t*1000));
+  const icon=sun.el>0.02?'☀':(sun.el>-0.08?'🌇':'🌙');
+  const wtxt={clear:'晴',cloudy:'多云',fog:'雾',rain:'雨'}[w];
+  const jamTxt=jamActive?' · 堵车':'';
+  left.innerHTML=`${fmtClock(replay.t)} <small>${fmtDate(replay.t)}</small>`;
+  right.innerHTML=`${Math.round(v)} km/h · ${icon} ${wtxt}${jamTxt}`;
+}
+
+function currentWeather(t){
+  if(weatherMode!=='auto') return weatherMode;
+  return autoWeather(t*1000);
+}
+
+/* ---- 方向 / 天气影响光照 ---- */
+function applyEnvironment(t){
+  const { el, az }=sunPos(new Date(t*1000));
+  const sunDir=dirFromElAz(el,az);
+  const moonEl=clamp(-el*0.85+0.05,-0.2,1.2);
+  const moonDir=dirFromElAz(moonEl, az+Math.PI);
+  const weather=currentWeather(t);
+  const cloudy=weather==='cloudy', foggy=weather==='fog', rainy=weather==='rain';
+  const sky=skyAt(el);
+  const day=sky.day;
+  let hor=sky.hor.clone();
+  if(cloudy) hor.lerp(C('#5b6472'), 0.45*day);
+  if(foggy) hor.lerp(C('#7d8794'), 0.5*day);
+  if(rainy) hor.lerp(C('#3c4654'), 0.5*day);
+  const top=sky.top.clone();
+  if(cloudy||rainy) top.lerp(hor, 0.35);
+  skyUniforms.top.value.copy(top);
+  skyUniforms.horizon.value.copy(hor);
+  skyUniforms.sunDir.value.copy(sunDir);
+  skyUniforms.moonDir.value.copy(moonDir);
+  const sunDim=(cloudy?0.25:rainy?0.15:foggy?0.3:1);
+  skyUniforms.sunColor.value.copy(sky.sun).multiplyScalar(sunDim);
+  skyUniforms.moonColor.value.copy(C('#cfd8ff')).multiplyScalar(1-day);
+
+  sunLight.position.copy(sunDir).multiplyScalar(300);
+  sunLight.color.copy(sky.sun);
+  sunLight.intensity=Math.max(0, Math.sin(el))*1.15*sunDim;
+  moonLight.position.copy(moonDir).multiplyScalar(300);
+  moonLight.intensity=(1-day)*0.22;
+  hemi.color.copy(hor);
+  hemi.groundColor.copy(C('#1a2118'));
+  hemi.intensity=0.32+day*0.55;
+
+  scene.fog.color.copy(hor);
+  const fogNear=foggy?18:rainy?40:cloudy?70:90;
+  const fogFar=foggy?140:rainy?210:cloudy?330:430;
+  scene.fog.near=fogNear; scene.fog.far=fogFar;
+
+  stars.material.opacity=clamp(1-day*1.4,0,1)*0.9;
+  ground.material.color.copy(C('#18211a')).multiplyScalar(0.35+0.65*day);
+  hills.traverse(o=>{ if(o.material) o.material.color.copy(C('#121c29')).multiplyScalar(0.3+0.7*day); });
+
+  // 路面湿滑
+  roadMat.roughness=rainy?0.45:0.93;
+  roadMat.color.setScalar(rainy?0.75:1);
+
+  // 车灯:夜间(以及日出日落前后)自动开
+  const night=clamp((0.03-el)/0.12,0,1);
+  headL.intensity=night*1.7;
+  headR.intensity=night*1.7;
+  poolMat.opacity=night*0.55;
+
+  return { sunDir, moonDir, el, az, day, night, weather };
+}
+
+/* ---- 每帧画面 ---- */
+function updateScene(t, env){
+  const dNow=distAtTime(TRACE.path, t);
+  const car=pathAt(dNow);
+  const speed=speedAtTime(t);
+  const grade=gradeAt(dNow);
+  camera.position.set(car.x, car.y+1.25, car.z);
+  camera.rotation.y=-car.th;
+  camera.rotation.x=clamp(Math.atan(grade),-0.15,0.15);
+
+  // 换道:车道位置
+  {
+    let lp=0;
+    for(const lc of TRACE.lcs){
+      if(t>=lc.tm+1.2){ lp+=lc.dir; continue; }
+      if(t>lc.tm-1.2){ const u=clamp((t-(lc.tm-1.2))/2.4,0,1); lp+=lc.dir*u*u*(3-2*u); }
+      break;
+    }
+    lanePos=clamp(lp,0,1);
+  }
+  const laneShift=(0.5-lanePos)*3.5;   // 路中心相对车的横向偏移(右正)
+
+  // 路面
+  {
+    const pos=roadGeo.attributes.position.array;
+    const uv=roadGeo.attributes.uv.array;
+    for(let i=0;i<MAXS;i++){
+      const zz=2+i*1.1;
+      const q=pathAt(dNow+zz);
+      const nx=Math.cos(q.th), nz=Math.sin(q.th);
+      const cxp=q.x-laneShift*nx, czp=q.z-laneShift*nz;
+      pos[i*6+0]=cxp-nx*3.5; pos[i*6+1]=q.y+0.01; pos[i*6+2]=czp-nz*3.5;
+      pos[i*6+3]=cxp+nx*3.5; pos[i*6+4]=q.y+0.01; pos[i*6+5]=czp+nz*3.5;
+      uv[i*4+0]=0; uv[i*4+1]=(dNow+zz)/12;
+      uv[i*4+2]=1; uv[i*4+3]=(dNow+zz)/12;
+    }
+    roadGeo.attributes.position.needsUpdate=true;
+    roadGeo.attributes.uv.needsUpdate=true;
+  }
+  // 灯光光斑
+  {
+    const pos=poolGeo.attributes.position.array;
+    const uv=poolGeo.attributes.uv.array;
+    for(let i=0;i<POOLS;i++){
+      const zz=4+i*(38/POOLS);
+      const q=pathAt(dNow+zz);
+      const nx=Math.cos(q.th), nz=Math.sin(q.th);
+      const cxp=q.x-laneShift*nx, czp=q.z-laneShift*nz;
+      const hw=1.6+zz*0.09;
+      pos[i*6+0]=cxp-nx*hw; pos[i*6+1]=q.y+0.02; pos[i*6+2]=czp-nz*hw;
+      pos[i*6+3]=cxp+nx*hw; pos[i*6+4]=q.y+0.02; pos[i*6+5]=czp+nz*hw;
+      uv[i*4+0]=0; uv[i*4+1]=(zz-4)/38;
+      uv[i*4+2]=1; uv[i*4+3]=(zz-4)/38;
+    }
+    poolGeo.attributes.position.needsUpdate=true;
+    poolGeo.attributes.uv.needsUpdate=true;
+  }
+  // 堵车
+  {
+    const stop=TRACE.stops.find(s=>t>=s.t0&&t<s.t1);
+    jamActive=!!(stop&&stop.jam);
+    jamCars.forEach((car3,i)=>{
+      car3.visible=jamActive;
+      if(!jamActive) return;
+      const q=pathAt(dNow+JAM_Z[i]);
+      const off=((i%2)?0.35:-0.35)-laneShift;
+      const nx=Math.cos(q.th), nz=Math.sin(q.th);
+      car3.position.set(q.x+nx*off, q.y, q.z+nz*off);
+      car3.rotation.y=-q.th;
+    });
+  }
+
+  // 跟随相机的背景
+  skyMesh.position.copy(camera.position);
+  hills.position.set(camera.position.x, 0, camera.position.z);
+  ground.position.set(camera.position.x, car.y-0.05, camera.position.z);
+  stars.position.copy(camera.position);
+  rain.position.set(camera.position.x, car.y, camera.position.z);
+
+  // 雨
+  rain.visible=env.weather==='rain';
+  if(rain.visible){
+    const arr=rainGeo.attributes.position.array;
+    const dt=env.dt||0.016;
+    for(let i=0;i<RAIN_N;i++){
+      const dr=rainDrops[i];
+      dr.y-=dt*16;
+      if(dr.y<0){ dr.y=18; dr.x=(Math.random()-0.5)*44; dr.z=(Math.random()-0.5)*44; }
+      const k=i*6;
+      arr[k]=dr.x; arr[k+1]=dr.y; arr[k+2]=dr.z;
+      arr[k+3]=dr.x; arr[k+4]=dr.y-0.7; arr[k+5]=dr.z;
+    }
+    rainGeo.attributes.position.needsUpdate=true;
+  }
+}
+
+/* ---- 渲染循环 ---- */
+let lastFrameTs=0;
+let envInfo=null;
+function frame(ts){
+  requestAnimationFrame(frame);
+  const dt=lastFrameTs?Math.min(0.1,(ts-lastFrameTs)/1000):0.016;
+  lastFrameTs=ts;
+  if(replay.playing&&sp){
+    const stop=TRACE.stops.find(s=>replay.t>=s.t0&&replay.t<s.t1);
+    let rate=replay.speed;
+    if(stop){ const dur=Math.max(1,stop.t1-stop.t0); rate=Math.max(replay.speed, dur/10); }
+    replay.t+=dt*rate;
+    if(replay.t>=sp.b){ replay.t=sp.b; replay.playing=false; }
+    syncSeek();
+    updateHUD();
+  }
+  if(sp){
+    envInfo=applyEnvironment(replay.t);
+    envInfo.dt=dt;
+    updateScene(replay.t, envInfo);
+  }
+  renderer.render(scene, camera);
+}
+
+function resize(){
+  const w=stage.clientWidth||640, h=stage.clientHeight||360;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+function syncSeek(){
+  if(!sp) return;
+  const seek=document.getElementById('replaySeek');
+  if(seek) seek.value=String(Math.round(clamp((replay.t-sp.a)/Math.max(1,sp.b-sp.a),0,1)*1000));
+  const clock=document.getElementById('replayClock');
+  if(clock) clock.textContent=`${fmtClock(replay.t)} · ${fmtDur(replay.t-sp.a)} / ${fmtDur(sp.b-sp.a)}`;
+}
+function updateStats(){
+  const el=document.getElementById('replayStats');
+  if(!el||!sp) return;
+  el.innerHTML=`<span>${sp.distKm.toFixed(1)} km · ${fmtDur(sp.movingS)} · 最高 ${Math.round(sp.maxSpeed)} km/h</span>`;
+}
+
+/* ---- 会话切换 ---- */
+function selectSession(idx){
+  sp=data.driveSessions[idx];
+  if(!sp) return;
+  replayTrace(sp);
+  replay.t=sp.a; replay.playing=false;
+  buildProps();
+  syncSeek(); updateStats(); updateHUD();
+}
+
+/* ---- 导入 ---- */
+function toast(msg){
+  const el=document.getElementById('toast');
+  if(!el) return;
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('show'),2600);
+}
+function ingest(files){
+  const arr=[...files].filter(f=>/\.csv$/i.test(f.name)||/csv|text\/plain/i.test(f.type));
+  if(!arr.length){ toast('请选择 CSV 文件'); return; }
+  let left=arr.length;
+  for(const f of arr){
+    const rd=new FileReader();
+    rd.onload=()=>{
+      const rows=parseCSV(String(rd.result||''));
+      if(rows.length){
+        const header=Object.keys(rows[0]||{});
+        const timeCol=findColIn(header,TIME_ALIASES,TIME_PATTERNS,new Set());
+        if(timeCol){
+          const type=fileType(f.name,header);
+          const cols=buildColMap(type,header);
+          const scales=detectScales(rows,cols);
+          datasets.push({ type, name:f.name, rows, timeCol, cols, scales });
+        }
+      }
+      if(--left===0) finishImport();
+    };
+    rd.readAsText(f);
+  }
+}
+function finishImport(){
+  if(!datasets.length){ toast('没有可识别的数据'); return; }
+  buildData();
+  if(!data.driveSessions.length){ toast('没有行驶记录'); return; }
+  document.getElementById('landing3d').style.display='none';
+  document.getElementById('app3d').hidden=false;
+  const sel=document.getElementById('replaySel');
+  sel.innerHTML=data.driveSessions.map((s,i)=>
+    `<option value="${i}">${fmtClock(s.a)} · ${fmtDur(s.b-s.a)} · 最高 ${Math.round(s.maxSpeed)} km/h</option>`
+  ).join('');
+  sel.value='0';
+  resize();
+  selectSession(0);
+}
+
+/* ---- 控件 ---- */
+function bind(){
+  const fileInput=document.getElementById('fileInput');
+  document.getElementById('pickBtn').addEventListener('click',()=>fileInput.click());
+  fileInput.addEventListener('change',()=>{ if(fileInput.files.length) ingest(fileInput.files); fileInput.value=''; });
+  const drop=document.getElementById('drop');
+  drop.addEventListener('dragover',e=>{ e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+  drop.addEventListener('drop',e=>{ e.preventDefault(); drop.classList.remove('over'); if(e.dataTransfer.files.length) ingest(e.dataTransfer.files); });
+  document.getElementById('replaySel').addEventListener('change',e=>selectSession(Number(e.target.value)));
+  document.getElementById('replaySpeed').addEventListener('change',e=>{ replay.speed=Number(e.target.value); });
+  document.getElementById('weatherSel').addEventListener('change',e=>{ weatherMode=e.target.value; });
+  document.getElementById('replayPlay').addEventListener('click',()=>{
+    if(!sp) return;
+    if(replay.playing) replay.playing=false;
+    else { if(replay.t>=sp.b-0.01) replay.t=sp.a; replay.playing=true; }
+    document.getElementById('replayPlay').textContent=replay.playing?'⏸':'▶';
+  });
+  document.getElementById('replaySeek').addEventListener('input',e=>{
+    if(!sp) return;
+    replay.t=sp.a+(Number(e.target.value)/1000)*(sp.b-sp.a);
+    syncSeek(); updateHUD();
+  });
+  // 播放按钮状态随 tick 更新
+  setInterval(()=>{
+    const btn=document.getElementById('replayPlay');
+    if(btn) btn.textContent=replay.playing?'⏸':'▶';
+  }, 200);
+}
+
+/* ---- 启动 ---- */
+window.__r3d={ data, replay, get trace(){ return TRACE; }, get span(){ return sp; } };
+bind();
+resize();
+requestAnimationFrame(frame);
+
+})();

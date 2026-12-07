@@ -1114,6 +1114,7 @@ function makeReplayCard(){
         <select id="replaySpeed" class="langsel">
           ${[1,2,5,10,20,50].map(v=>`<option value="${v}"${v===replay.speed?' selected':''}>${v}×</option>`).join('')}
         </select>
+        <a class="btn" href="replay3d.html" target="_blank" rel="noopener" title="3D 回放">3D</a>
         <button class="btn" id="replayFull" type="button" title="${tr('replayFull')}" aria-label="${tr('replayFull')}">⛶</button>
         <span id="replayClock" class="replay-clock"></span>
       </div>
