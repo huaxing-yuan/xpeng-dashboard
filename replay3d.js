@@ -384,8 +384,8 @@ function distAtTime(P,t){
 function pathAt(d){
   const P=TRACE.path;
   if(!P.length) return {x:0,z:0,th:0,y:0,d:0};
-  if(d<=P[0].d){ const e=P[0]; return {x:e.x,z:e.z,th:e.th,y:e.y,d:e.d}; }
-  if(d>=P[P.length-1].d){ const e=P[P.length-1]; return {x:e.x,z:e.z,th:e.th,y:e.y,d:e.d}; }
+  if(d<=P[0].d){ const e=P[0]; const dd=d-e.d; return {x:e.x+Math.sin(e.th)*dd, z:e.z-Math.cos(e.th)*dd, th:e.th, y:e.y+(e.sl||0)*dd, d}; }
+  if(d>=P[P.length-1].d){ const e=P[P.length-1]; const dd=d-e.d; return {x:e.x+Math.sin(e.th)*dd, z:e.z-Math.cos(e.th)*dd, th:e.th, y:e.y+(e.sl||0)*dd, d}; }
   let lo=0, hi=P.length-1;
   while(lo<hi){ const m=(lo+hi)>>1; if(P[m].d<d) lo=m+1; else hi=m; }
   const b=P[lo], a=P[lo-1]||b;
@@ -554,7 +554,7 @@ function updateStrip(st, dNow, laneShift){
   const o=st.opt;
   const pos=st.geo.attributes.position.array, uv=st.geo.attributes.uv.array;
   for(let i=0;i<MAXS;i++){
-    const zz=2+i*1.1;
+    const zz=1.0+i*1.1;
     const q=pathAt(dNow+zz);
     const nx=Math.cos(q.th), nz=Math.sin(q.th);
     const cx0=q.x-laneShift*nx, cz0=q.z-laneShift*nz;
@@ -621,8 +621,25 @@ function makeRailTexture(){
   tex.encoding=THREE.sRGBEncoding;
   return tex;
 }
-const terrainLStrip=createStrip({ offset:-47.1, width:42.9, color:0x1b241b, standard:true, roughness:1, yOff:-0.05, order:0 });
-const terrainRStrip=createStrip({ offset: 47.1, width:42.9, color:0x1b241b, standard:true, roughness:1, yOff:-0.05, order:0 });
+// 高度场地形: 跟随相机的网格, 每个顶点高度取自路面高程
+const TER_SIZE=1000, TER_SEG=72;
+const terrainGeo=new THREE.PlaneGeometry(TER_SIZE,TER_SIZE,TER_SEG,TER_SEG);
+terrainGeo.rotateX(-Math.PI/2);
+const terrainMat=new THREE.MeshStandardMaterial({ color:0x1b241b, roughness:1 });
+const terrainMesh=new THREE.Mesh(terrainGeo, terrainMat);
+terrainMesh.frustumCulled=false;
+scene.add(terrainMesh);
+function updateTerrain(dNow, car){
+  const arr=terrainGeo.attributes.position.array;
+  const fx=Math.sin(car.th), fz=-Math.cos(car.th);
+  for(let i=0;i<arr.length;i+=3){
+    const ahead=arr[i]*fx+arr[i+2]*fz;
+    const d=clamp(dNow+ahead, 0, TRACE.total+300);
+    arr[i+1]=pathAt(d).y-0.22;
+  }
+  terrainGeo.attributes.position.needsUpdate=true;
+  terrainMesh.position.set(car.x, 0, car.z);
+}
 const roadStrip=createStrip({ offset:0, width:4.2, map:makeAsphaltTexture(), standard:true, roughness:0.93, yOff:0, order:1, vScale:12 });
 const edgeLStrip=createStrip({ offset:-3.5, width:0.07, color:0xe8eef6, yOff:0.02, order:2 });
 const edgeRStrip=createStrip({ offset: 3.5, width:0.07, color:0xe8eef6, yOff:0.02, order:2 });
@@ -631,7 +648,7 @@ const railTex=makeRailTexture();
 const railLStrip=createStrip({ offset:-4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
 const railRStrip=createStrip({ offset: 4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
 const roadMat=roadStrip.mat;
-const STRIPS=[terrainLStrip, terrainRStrip, roadStrip, edgeLStrip, edgeRStrip, centerStrip, railLStrip, railRStrip];
+const STRIPS=[roadStrip, edgeLStrip, edgeRStrip, centerStrip, railLStrip, railRStrip];
 const lineMats=[edgeLStrip.mat, edgeRStrip.mat, centerStrip.mat, railLStrip.mat, railRStrip.mat];
 
 /* ---- 前灯光斑(夜间) ---- */
@@ -900,7 +917,7 @@ function applyEnvironment(t){
   roadMat.roughness=rainy?0.45:0.93;
   roadMat.color.setScalar(rainy?0.75:1);
   for(const m of lineMats) m.color.setScalar(0.25+0.75*day);
-  for(const ts of [terrainLStrip, terrainRStrip]) ts.mat.color.copy(C('#1b241b')).multiplyScalar(0.3+0.7*day);
+  terrainMat.color.copy(C('#1b241b')).multiplyScalar(0.3+0.7*day);
 
   // 车灯:夜间(以及日出日落前后)自动开
   const night=clamp((0.03-el)/0.12,0,1);
@@ -933,7 +950,8 @@ function updateScene(t, env){
   }
   const laneShift=(0.5-lanePos)*3.5;   // 路中心相对车的横向偏移(右正)
 
-  // 地形 / 路面 / 边线与分隔线
+  // 地形(高度场) / 路面 / 边线与分隔线
+  updateTerrain(dNow, car);
   for(const st of STRIPS) updateStrip(st, dNow, laneShift);
   // 灯光光斑
   {
