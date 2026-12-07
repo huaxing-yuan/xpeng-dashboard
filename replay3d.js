@@ -288,7 +288,9 @@ function replayTrace(sp){
             const dvdt=((v1-v0)/3.6)/dt;
             slope=Math.asin(clamp((acc-dvdt)/9.81,-1,1));
           }
-          path.push({ t:r.t, d, k, v:vv, g:gearName(r.gear), la:lat, sl:slope, soc:(r.soc===null||r.soc===undefined)?null:r.soc });
+          const accP=(r.accPedal===null||r.accPedal===undefined)?null:r.accPedal;
+          const brkP=(r.brake===null||r.brake===undefined)?null:r.brake;
+          path.push({ t:r.t, d, k, v:vv, g:gearName(r.gear), la:lat, sl:slope, soc:(r.soc===null||r.soc===undefined)?null:r.soc, pe:accP, br:brkP });
         }
       }
     }
@@ -401,6 +403,23 @@ function gradeAt(d){
   const f=b.d===a.d?1:clamp((d-a.d)/(b.d-a.d),0,1);
   return lerp(a.sl,b.sl,f);
 }
+function sampleAtTime(t){
+  const rows=data.rows;
+  const sp=replaySpan(); if(!sp) return { v:0, pe:0, br:0, g:'' };
+  let lo=sp.i0, hi=sp.i1;
+  while(lo<hi){ const m=(lo+hi)>>1; if(rows[m].t<t) lo=m+1; else hi=m; }
+  const b=rows[lo], a=rows[Math.max(sp.i0,lo-1)];
+  const f=b.t===a.t?1:clamp((t-a.t)/(b.t-a.t),0,1);
+  const num=(x)=>x===null||x===undefined?null:x;
+  const lerpF=(x,y)=>{ const X=num(x), Y=num(y); if(X===null&&Y===null) return 0; if(X===null) return Y; if(Y===null) return X; return X+(Y-X)*f; };
+  const norm=(x)=>{ x=num(x); if(x===null) return 0; return x<=1?x*100:x; };
+  return {
+    v: lerpF(a.speed,b.speed),
+    pe: norm(a.accPedal)+ (norm(b.accPedal)-norm(a.accPedal))*f,
+    br: norm(a.brake)+ (norm(b.brake)-norm(a.brake))*f,
+    g: gearName(b.gear)||gearName(a.gear)
+  };
+}
 function speedAtTime(t){
   const rows=data.rows;
   const sp=replaySpan(); if(!sp) return 0;
@@ -493,11 +512,6 @@ scene.add(hemi);
 scene.fog=new THREE.Fog(0x0c1730, 90, 420);
 
 /* ---- 地面 / 远山 ---- */
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(3000,3000), new THREE.MeshStandardMaterial({ color:0x18211a, roughness:1 }));
-ground.rotation.x=-Math.PI/2;
-ground.position.y=-0.05;
-scene.add(ground);
-
 const hills=new THREE.Group();
 {
   const mat=new THREE.MeshStandardMaterial({ color:0x121c29, roughness:1 });
@@ -513,54 +527,82 @@ const hills=new THREE.Group();
 }
 scene.add(hills);
 
-/* ---- 道路 ---- */
+/* ---- 道路: 跟随坡度的带状几何 ---- */
 const MAXS=170;
-const roadGeo=new THREE.BufferGeometry();
-{
+function createStrip(opt){
+  const geo=new THREE.BufferGeometry();
   const pos=new Float32Array(MAXS*2*3);
   const uv=new Float32Array(MAXS*2*2);
   const idx=[];
   for(let i=0;i<MAXS-1;i++){ const a=i*2; idx.push(a,a+1,a+2, a+1,a+3,a+2); }
   const pAttr=new THREE.BufferAttribute(pos,3); pAttr.setUsage(THREE.DynamicDrawUsage);
   const uAttr=new THREE.BufferAttribute(uv,2); uAttr.setUsage(THREE.DynamicDrawUsage);
-  roadGeo.setIndex(idx);
-  roadGeo.setAttribute('position', pAttr);
-  roadGeo.setAttribute('uv', uAttr);
+  geo.setIndex(idx); geo.setAttribute('position',pAttr); geo.setAttribute('uv',uAttr);
+  const mat=opt.standard
+    ? new THREE.MeshStandardMaterial({ color:opt.color||0xffffff, map:opt.map||null, roughness:opt.roughness===undefined?0.9:opt.roughness, metalness:0.02 })
+    : new THREE.MeshBasicMaterial({ color:opt.color||0xffffff, map:opt.map||null, transparent:true, opacity:opt.opacity===undefined?1:opt.opacity, depthWrite:false, side:THREE.DoubleSide });
+  const mesh=new THREE.Mesh(geo,mat);
+  mesh.frustumCulled=false;
+  mesh.renderOrder=opt.order||0;
+  scene.add(mesh);
+  return { geo, mat, opt, mesh };
 }
-function makeRoadTexture(){
+function updateStrip(st, dNow, laneShift){
+  const o=st.opt;
+  const pos=st.geo.attributes.position.array, uv=st.geo.attributes.uv.array;
+  for(let i=0;i<MAXS;i++){
+    const zz=2+i*1.1;
+    const q=pathAt(dNow+zz);
+    const nx=Math.cos(q.th), nz=Math.sin(q.th);
+    const cx0=q.x-laneShift*nx, cz0=q.z-laneShift*nz;
+    const off=typeof o.offset==='function'?o.offset(zz):(o.offset||0);
+    const hw=typeof o.width==='function'?o.width(zz):(o.width||0);
+    const y=q.y+(o.yOff||0);
+    pos[i*6+0]=cx0+nx*(off-hw); pos[i*6+1]=y; pos[i*6+2]=cz0+nz*(off-hw);
+    pos[i*6+3]=cx0+nx*(off+hw); pos[i*6+4]=y; pos[i*6+5]=cz0+nz*(off+hw);
+    uv[i*4+0]=0; uv[i*4+1]=(dNow+zz)/(o.vScale||12);
+    uv[i*4+2]=1; uv[i*4+3]=(dNow+zz)/(o.vScale||12);
+  }
+  st.geo.attributes.position.needsUpdate=true;
+  st.geo.attributes.uv.needsUpdate=true;
+}
+function makeAsphaltTexture(){
   const c=document.createElement('canvas'); c.width=256; c.height=512;
   const g=c.getContext('2d');
-  g.fillStyle='#2b2e34'; g.fillRect(0,0,256,512);
-  for(let i=0;i<9000;i++){
+  g.fillStyle='#2e3138'; g.fillRect(0,0,256,512);
+  for(let i=0;i<12000;i++){
     const x=Math.random()*256, y=Math.random()*512;
-    const v=34+Math.random()*26;
+    const v=36+Math.random()*28;
     g.fillStyle=`rgba(${v},${v},${v+2},${0.35+Math.random()*0.4})`;
     g.fillRect(x,y,1+Math.random()*2,1+Math.random()*2);
   }
-  // 轻微的车辙磨损
   for(const u of [0.30,0.70]){
     const grd=g.createLinearGradient((u-0.09)*256,0,(u+0.09)*256,0);
-    grd.addColorStop(0,'rgba(0,0,0,0)'); grd.addColorStop(.5,'rgba(0,0,0,.18)'); grd.addColorStop(1,'rgba(0,0,0,0)');
+    grd.addColorStop(0,'rgba(0,0,0,0)'); grd.addColorStop(.5,'rgba(0,0,0,.16)'); grd.addColorStop(1,'rgba(0,0,0,0)');
     g.fillStyle=grd; g.fillRect((u-0.09)*256,0,0.18*256,512);
   }
-  // 边线
-  g.fillStyle='rgba(232,238,246,.92)';
-  g.fillRect(0.035*256-2,0,4,512);
-  g.fillRect(0.965*256-2,0,4,512);
-  // 中间虚线(每个纹理周期 12 m,实线 4 m)
-  g.fillStyle='rgba(236,240,246,.88)';
-  g.fillRect(128-2,40,4,170);
   const tex=new THREE.CanvasTexture(c);
-  tex.wrapS=THREE.ClampToEdgeWrapping;
-  tex.wrapT=THREE.RepeatWrapping;
-  tex.anisotropy=8;
-  tex.encoding=THREE.sRGBEncoding;
+  tex.wrapS=THREE.ClampToEdgeWrapping; tex.wrapT=THREE.RepeatWrapping;
+  tex.anisotropy=8; tex.encoding=THREE.sRGBEncoding;
   return tex;
 }
-const roadMat=new THREE.MeshStandardMaterial({ map:makeRoadTexture(), roughness:0.93, metalness:0.02 });
-const roadMesh=new THREE.Mesh(roadGeo, roadMat);
-roadMesh.frustumCulled=false;
-scene.add(roadMesh);
+function makeDashTexture(){
+  const c=document.createElement('canvas'); c.width=8; c.height=64;
+  const g=c.getContext('2d');
+  g.fillStyle='rgba(255,255,255,1)';
+  g.fillRect(1,0,6,22);           // 12 m 一个周期,实线约 4 m
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=THREE.ClampToEdgeWrapping; tex.wrapT=THREE.RepeatWrapping;
+  return tex;
+}
+const terrainStrip=createStrip({ offset:0, width:90, color:0x1b241b, standard:true, roughness:1, yOff:-0.06, order:0 });
+const roadStrip=createStrip({ offset:0, width:4.2, map:makeAsphaltTexture(), standard:true, roughness:0.93, yOff:0, order:1, vScale:12 });
+const edgeLStrip=createStrip({ offset:-3.5, width:0.07, color:0xe8eef6, yOff:0.02, order:2 });
+const edgeRStrip=createStrip({ offset: 3.5, width:0.07, color:0xe8eef6, yOff:0.02, order:2 });
+const centerStrip=createStrip({ offset:0, width:0.07, color:0xe8eef6, map:makeDashTexture(), yOff:0.02, order:2 });
+const roadMat=roadStrip.mat;
+const STRIPS=[terrainStrip, roadStrip, edgeLStrip, edgeRStrip, centerStrip];
+const lineMats=[edgeLStrip.mat, edgeRStrip.mat, centerStrip.mat];
 
 /* ---- 前灯光斑(夜间) ---- */
 const POOLS=60;
@@ -597,6 +639,7 @@ function makePoolTexture(){
 const poolMat=new THREE.MeshBasicMaterial({ map:makePoolTexture(), transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, fog:false });
 const poolMesh=new THREE.Mesh(poolGeo, poolMat);
 poolMesh.frustumCulled=false;
+poolMesh.renderOrder=3;
 scene.add(poolMesh);
 
 /* ---- 车灯 ---- */
@@ -627,7 +670,7 @@ function buildProps(){
   for(let d=10; d<total-10; d+=12.5){
     for(const side of [-1,1]){
       if(rnd()<0.14) continue;
-      const off=side*(3.9+rnd()*4.5);
+      const off=side*(5.4+rnd()*5.0);
       const q=pathAt(d);
       const x=q.x+Math.cos(q.th)*off;
       const z=q.z+Math.sin(q.th)*off;
@@ -671,10 +714,10 @@ const jamCars=[];
   const tailMat=new THREE.MeshBasicMaterial({ color:0xff3b30 });
   for(let i=0;i<5;i++){
     const grp=new THREE.Group();
-    const body=new THREE.Mesh(new THREE.BoxGeometry(1.8,0.55,4.3), bodyMat); body.position.y=0.55; grp.add(body);
-    const cab=new THREE.Mesh(new THREE.BoxGeometry(1.55,0.5,2.1), cabMat); cab.position.set(0,1.02,0.15); grp.add(cab);
+    const body=new THREE.Mesh(new THREE.BoxGeometry(1.8,0.55,4.3), bodyMat); body.position.y=0.35; grp.add(body);
+    const cab=new THREE.Mesh(new THREE.BoxGeometry(1.55,0.5,2.1), cabMat); cab.position.set(0,0.85,0.15); grp.add(cab);
     for(const sx of [-0.62,0.62]){
-      const tl=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.06), tailMat); tl.position.set(sx,0.68,2.16); grp.add(tl);
+      const tl=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.06), tailMat); tl.position.set(sx,0.48,2.16); grp.add(tl);
     }
     grp.visible=false;
     jamGroup.add(grp); jamCars.push(grp);
@@ -762,14 +805,19 @@ function updateHUD(){
   const left=document.getElementById('hudLeft');
   const right=document.getElementById('hudRight');
   if(!sp){ left.innerHTML=''; right.innerHTML=''; return; }
-  const v=speedAtTime(replay.t);
+  const smp=sampleAtTime(replay.t);
+  const v=smp.v;
   const w=currentWeather(replay.t);
   const sun=sunPos(new Date(replay.t*1000));
   const icon=sun.el>0.02?'☀':(sun.el>-0.08?'🌇':'🌙');
   const wtxt={clear:'晴',cloudy:'多云',fog:'雾',rain:'雨'}[w];
   const jamTxt=jamActive?' · 堵车':'';
   left.innerHTML=`${fmtClock(replay.t)} <small>${fmtDate(replay.t)}</small>`;
-  right.innerHTML=`${Math.round(v)} km/h · ${icon} ${wtxt}${jamTxt}`;
+  right.innerHTML=`${icon} ${wtxt}${jamTxt}`;
+  const spEl=document.getElementById('hudSpeed'); if(spEl) spEl.textContent=String(Math.round(v));
+  const gEl=document.getElementById('hudGear'); if(gEl) gEl.textContent=smp.g||'–';
+  const aEl=document.getElementById('hudAcc'); if(aEl) aEl.style.width=clamp(smp.pe,0,100)+'%';
+  const bEl=document.getElementById('hudBrk'); if(bEl) bEl.style.width=clamp(smp.br,0,100)+'%';
 }
 
 function currentWeather(t){
@@ -816,12 +864,13 @@ function applyEnvironment(t){
   scene.fog.near=fogNear; scene.fog.far=fogFar;
 
   stars.material.opacity=clamp(1-day*1.4,0,1)*0.9;
-  ground.material.color.copy(C('#18211a')).multiplyScalar(0.35+0.65*day);
   hills.traverse(o=>{ if(o.material) o.material.color.copy(C('#121c29')).multiplyScalar(0.3+0.7*day); });
 
   // 路面湿滑
   roadMat.roughness=rainy?0.45:0.93;
   roadMat.color.setScalar(rainy?0.75:1);
+  for(const m of lineMats) m.color.setScalar(0.25+0.75*day);
+  terrainStrip.mat.color.copy(C('#1b241b')).multiplyScalar(0.3+0.7*day);
 
   // 车灯:夜间(以及日出日落前后)自动开
   const night=clamp((0.03-el)/0.12,0,1);
@@ -854,23 +903,8 @@ function updateScene(t, env){
   }
   const laneShift=(0.5-lanePos)*3.5;   // 路中心相对车的横向偏移(右正)
 
-  // 路面
-  {
-    const pos=roadGeo.attributes.position.array;
-    const uv=roadGeo.attributes.uv.array;
-    for(let i=0;i<MAXS;i++){
-      const zz=2+i*1.1;
-      const q=pathAt(dNow+zz);
-      const nx=Math.cos(q.th), nz=Math.sin(q.th);
-      const cxp=q.x-laneShift*nx, czp=q.z-laneShift*nz;
-      pos[i*6+0]=cxp-nx*3.5; pos[i*6+1]=q.y+0.01; pos[i*6+2]=czp-nz*3.5;
-      pos[i*6+3]=cxp+nx*3.5; pos[i*6+4]=q.y+0.01; pos[i*6+5]=czp+nz*3.5;
-      uv[i*4+0]=0; uv[i*4+1]=(dNow+zz)/12;
-      uv[i*4+2]=1; uv[i*4+3]=(dNow+zz)/12;
-    }
-    roadGeo.attributes.position.needsUpdate=true;
-    roadGeo.attributes.uv.needsUpdate=true;
-  }
+  // 地形 / 路面 / 边线与分隔线
+  for(const st of STRIPS) updateStrip(st, dNow, laneShift);
   // 灯光光斑
   {
     const pos=poolGeo.attributes.position.array;
@@ -907,7 +941,6 @@ function updateScene(t, env){
   // 跟随相机的背景
   skyMesh.position.copy(camera.position);
   hills.position.set(camera.position.x, 0, camera.position.z);
-  ground.position.set(camera.position.x, car.y-0.05, camera.position.z);
   stars.position.copy(camera.position);
   rain.position.set(camera.position.x, car.y, camera.position.z);
 
