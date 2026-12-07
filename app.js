@@ -1744,9 +1744,10 @@ function drawCockpit(ctx,W,H,r,cache){
   const laneA=clamp((speed-52)/18,0,1)*(1-entryAhead)*(1-entryBehind)*(1-exitBehind);
   replay.laneA=laneA;
   const laneOff=(0.5-lanePos)*3.5;         // 中心线相对我们的偏移（右正）
-  const edgeL=s=>(1-laneA)*(-laneHalf)+laneA*(-laneOff-3.5);
-  const edgeR=s=>(1-laneA)*(laneHalf)+laneA*(-laneOff+3.5);
-  const centerAt=s=>laneA*(-laneOff);
+  // 我们始终在自己车道中央：另一条车道从旁边展开，而不是让车骑在线上
+  const edgeL=s=>Math.min(-laneHalf, -laneOff-3.5*laneA);
+  const edgeR=s=>Math.max(laneHalf, -laneOff+3.5*laneA);
+  const centerAt=s=>-laneOff;
 
   // 中间虚线（双车道分隔线）
   if(laneA>0.03){
