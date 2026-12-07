@@ -1290,7 +1290,7 @@ function replayTrace(sp){
           if(steer!==null) k=clamp(-steer,-540,540)/540*(1/10.8);
           else if(lat!==null && vv>3) k=clamp(lat*(isG?9.81:1)/(vMps*vMps),-0.05,0.05);
           else k=0;
-          path.push({t:r.t,d,sd,k,v:vv,g:gname,sl:slope});
+          path.push({t:r.t,d,sd,k,v:vv,g:gname,sl:slope,la:lat});
           if(r.power!==null && r.power!==undefined) pmax=Math.max(pmax,Math.abs(r.power));
         }
       }
@@ -1331,6 +1331,28 @@ function replayTrace(sp){
     if(j-i>=2) for(let k=i;k<=j;k++) stops[k].jam=true;
     i=Math.max(j,i+1);
   }
+  // 换道：高速时短暂的横向 G 脉冲，方向看方向盘
+  const lcs=[];
+  {
+    const gth=isG?0.10:1.0;
+    let run=null;
+    const close=()=>{
+      if(run && run.t1-run.t0>=0.8 && run.t1-run.t0<=5){
+        const tm=(run.t0+run.t1)/2, kMean=run.kSum/run.n;
+        const dir=kMean>0.0004?-1:(kMean<-0.0004?1:0);   // 右转 → 去右车道
+        if(dir) lcs.push({tm,dir});
+      }
+      run=null;
+    };
+    for(const e of path){
+      if(e.v<45 || e.la===null || e.la===undefined){ close(); continue; }
+      if(Math.abs(e.la)>=gth){
+        if(run && e.t-run.t1<=2){ run.t1=e.t; run.kSum+=e.k; run.n++; }
+        else { close(); run={t0:e.t,t1:e.t,kSum:e.k,n:1}; }
+      } else if(run && e.t-run.t1>1.2) close();
+    }
+    close();
+  }
   const hw=[];
   for(let i=1;i<path.length;i++){
     const v0=path[i-1].v, v1=path[i].v;
@@ -1348,7 +1370,7 @@ function replayTrace(sp){
       hw.push({type:'exit',d:path[i].d,t:path[i].t,side:side||1});
     }
   }
-  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path,stops,pmax:Math.max(20,pmax),hw};
+  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path,stops,pmax:Math.max(20,pmax),hw,lcs};
   return replayCache;
 }
 
@@ -1700,64 +1722,44 @@ function drawCockpit(ctx,W,H,r,cache){
   }
   const roadC=s=>s.x-laneShift;
 
-  ctx.beginPath();
-  segs.forEach((s,i)=>{
-    const px=cx+(roadC(s)-laneHalf)*s.scale;
-    i?ctx.lineTo(px,s.y):ctx.moveTo(px,s.y);
-  });
-  for(let i=segs.length-1;i>=0;i--){
-    const s=segs[i];
-    ctx.lineTo(cx+(roadC(s)+laneHalf)*s.scale,s.y);
+  // 车道位置：0=右车道，1=左车道，换道时平滑过渡
+  let lanePos=0;
+  for(const lc of (cache.lcs||[])){
+    if(replay.t>=lc.tm+1.2){ lanePos+=lc.dir; continue; }
+    if(replay.t>lc.tm-1.2){ const u=clamp((replay.t-(lc.tm-1.2))/2.4,0,1); lanePos+=lc.dir*u*u*(3-2*u); }
+    break;
   }
-  ctx.closePath();
-  grad=ctx.createLinearGradient(0,horizon,0,H);
-  grad.addColorStop(0,'#26344f');
-  grad.addColorStop(.5,'#151f33');
-  grad.addColorStop(1,'#0d1422');
-  ctx.fillStyle=grad; ctx.fill();
+  lanePos=clamp(lanePos,0,1);
+  replay.lanePos=lanePos;
 
-  // 左侧车道：高速时双车道，匝道/低速时单车道
+  // 双车道：高速时画成两条车道，匝道/低速时单车道
   let entryAhead=0, entryBehind=0, exitBehind=0;
   for(const ev of (cache.hw||[])){
     const ze=ev.d-scrollD;
     if(ev.type==='enter'){
-      if(ze>0) entryAhead=1;
+      if(ze>0) entryAhead=Math.max(entryAhead,clamp(1-ze/60,0,1));
       else entryBehind=Math.max(entryBehind,clamp(1+ze/25,0,1));
     } else if(ze<0) exitBehind=Math.max(exitBehind,clamp(1+ze/25,0,1));
   }
   const laneA=clamp((speed-52)/18,0,1)*(1-entryAhead)*(1-entryBehind)*(1-exitBehind);
   replay.laneA=laneA;
+  const laneOff=(0.5-lanePos)*3.5;         // 中心线相对我们的偏移（右正）
+  const edgeL=s=>(1-laneA)*(-laneHalf)+laneA*(-laneOff-3.5);
+  const edgeR=s=>(1-laneA)*(laneHalf)+laneA*(-laneOff+3.5);
+  const centerAt=s=>laneA*(-laneOff);
+
+  // 中间虚线（双车道分隔线）
   if(laneA>0.03){
-    ctx.save(); ctx.globalAlpha=laneA;
-    ctx.beginPath();
-    segs.forEach((s,i)=>{ const px=cx+(roadC(s)-laneHalf-3.5)*s.scale; i?ctx.lineTo(px,s.y):ctx.moveTo(px,s.y); });
-    for(let i=segs.length-1;i>=0;i--){ const s=segs[i]; ctx.lineTo(cx+(roadC(s)-laneHalf)*s.scale,s.y); }
-    ctx.closePath(); ctx.fillStyle=grad; ctx.fill();
-    for(const [z0,z1,lw,col] of [
-      [0,45,2,'rgba(230,240,255,.72)'],
-      [45,90,2,'rgba(230,240,255,.4)'],
-      [90,140,1.5,'rgba(230,240,255,.16)']
-    ]){
-      ctx.beginPath();
-      let started=false;
-      for(const s of segs){
-        if(s.z<z0 || s.z>z1) continue;
-        const px=cx+(roadC(s)-laneHalf-3.5)*s.scale;
-        if(!started){ ctx.moveTo(px,s.y); started=true; } else ctx.lineTo(px,s.y);
-      }
-      if(started){ ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke(); }
-    }
     for(let i=0;i<segs.length-1;i++){
       const a=segs[i], b=segs[i+1];
       const za=a.z+scrollD, zb=b.z+scrollD;
       if(Math.floor(za/6)===Math.floor(zb/6) || Math.floor(za/6)%2) continue;
       const wa=Math.max(0.6,0.09*a.scale), wb=Math.max(0.6,0.09*b.scale);
-      const xa=cx+(roadC(a)-laneHalf)*a.scale, xb=cx+(roadC(b)-laneHalf)*b.scale;
+      const xa=cx+(roadC(a)+centerAt(a))*a.scale, xb=cx+(roadC(b)+centerAt(b))*b.scale;
       ctx.beginPath();
       ctx.moveTo(xa-wa,a.y); ctx.lineTo(xa+wa,a.y); ctx.lineTo(xb+wb,b.y); ctx.lineTo(xb-wb,b.y);
       ctx.closePath(); ctx.fillStyle='rgba(225,235,255,.5)'; ctx.fill();
     }
-    ctx.restore();
   }
 
   for(let i=0;i<segs.length-1;i++){
@@ -1767,13 +1769,13 @@ function drawCockpit(ctx,W,H,r,cache){
     if(fade<=0.05) continue;
     if(Math.floor(za/8)!==Math.floor(zb/8)){
       ctx.beginPath();
-      ctx.moveTo(cx+(roadC(a)-laneHalf)*a.scale,a.y);
-      ctx.lineTo(cx+(roadC(a)+laneHalf)*a.scale,a.y);
+      ctx.moveTo(cx+(roadC(a)+edgeL(a))*a.scale,a.y);
+      ctx.lineTo(cx+(roadC(a)+edgeR(a))*a.scale,a.y);
       ctx.strokeStyle=`rgba(255,255,255,${0.05*fade})`; ctx.lineWidth=1; ctx.stroke();
     }
     if(a.z<45 && Math.floor(za/20)!==Math.floor(zb/20)){
       for(const side of [-1,1]){
-        const px=cx+(roadC(a)+side*(laneHalf+0.7))*a.scale;
+        const px=cx+(roadC(a)+(side<0?edgeL(a):edgeR(a))+side*0.7)*a.scale;
         const ph=0.85*a.scale;
         ctx.fillStyle=`rgba(170,195,235,${0.45*fade})`;
         ctx.fillRect(px-1,a.y-ph,2,ph);
@@ -1785,15 +1787,13 @@ function drawCockpit(ctx,W,H,r,cache){
       const col=on?`rgba(230,57,70,${0.6*fade})`:`rgba(232,238,252,${0.5*fade})`;
       ctx.fillStyle=col;
       for(const side of [-1,1]){
-        const px=cx+(roadC(a)+side*laneHalf)*a.scale;
+        const px=cx+(roadC(a)+(side<0?edgeL(a):edgeR(a)))*a.scale;
         ctx.fillRect(px-cw/2, a.y-1.5, cw, 3);
       }
     }
   }
 
   for(const side of [-1,1]){
-    ctx.save();
-    if(side<0) ctx.globalAlpha=1-laneA;
     for(const [z0,z1,lw,col] of [
       [0,45,7,'rgba(94,168,255,.10)'],
       [0,45,2,'rgba(230,240,255,.72)'],
@@ -1804,12 +1804,11 @@ function drawCockpit(ctx,W,H,r,cache){
       let started=false;
       for(const s of segs){
         if(s.z<z0 || s.z>z1) continue;
-        const px=cx+(roadC(s)+side*laneHalf)*s.scale;
+        const px=cx+(roadC(s)+(side<0?edgeL(s):edgeR(s)))*s.scale;
         if(!started){ ctx.moveTo(px,s.y); started=true; } else ctx.lineTo(px,s.y);
       }
       if(started){ ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke(); }
     }
-    ctx.restore();
   }
 
   const drawRamp=ev=>{
