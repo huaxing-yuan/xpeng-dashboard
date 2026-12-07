@@ -1610,7 +1610,24 @@ function replayTrace(sp){
     }
   }
   if(run && run.t1-run.t0>=4) stops.push(run);
-  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path,stops,pmax:Math.max(20,pmax)};
+  const hw=[];
+  for(let i=1;i<path.length;i++){
+    const v0=path[i-1].v, v1=path[i].v;
+    if(v0<70 && v1>=70){
+      let low=false;
+      for(let j=i-1;j>=0 && path[j].t>path[i].t-30;j--){ if(path[j].v<50){ low=true; break; } }
+      if(low) hw.push({type:'enter',d:path[i].d,t:path[i].t,side:1});
+    }
+    if(v0>=70 && v1<60){
+      let side=0;
+      for(let j=i;j<path.length && path[j].t<path[i].t+30;j++){
+        if(path[j].k>0.0015){ side=1; break; }
+        if(path[j].k<-0.0015){ side=-1; break; }
+      }
+      hw.push({type:'exit',d:path[i].d,t:path[i].t,side:side||1});
+    }
+  }
+  replayCache={key:sp.a,pts,vmax:Math.max(80,sp.maxSpeed),gmax,path,stops,pmax:Math.max(20,pmax),hw};
   return replayCache;
 }
 
@@ -2028,6 +2045,30 @@ function drawCockpit(ctx,W,H,r,cache){
     }
   }
 
+  const drawRamp=ev=>{
+    const ze=ev.d-scrollD;
+    if(ze<-60 || ze>140) return;
+    const side=ev.side||1;
+    const pts=[];
+    for(const s of segs){
+      let off=0;
+      if(ev.type==='enter'){ if(s.z>ze) continue; off=Math.min(3.2,(ze-s.z)*0.14); }
+      else { if(s.z<ze) continue; off=Math.min(4.2,(s.z-ze)*0.14); }
+      if(off<0.15) continue;
+      const xm=cx+(roadC(s)+side*laneHalf)*s.scale;
+      pts.push({x:xm+side*off*s.scale, y:s.y, sc:s.scale, xm});
+    }
+    if(pts.length<2) return;
+    const line=()=>{ ctx.beginPath(); pts.forEach((p,i)=> i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); };
+    line(); ctx.strokeStyle='rgba(94,168,255,.10)'; ctx.lineWidth=7; ctx.stroke();
+    line(); ctx.strokeStyle='rgba(235,242,255,.62)'; ctx.lineWidth=2; ctx.stroke();
+    for(let i=4;i<pts.length;i+=9){
+      const p=pts[i];
+      ctx.beginPath(); ctx.moveTo(p.xm,p.y); ctx.lineTo(p.x,p.y);
+      ctx.strokeStyle='rgba(235,242,255,.22)'; ctx.lineWidth=1; ctx.stroke();
+    }
+  };
+
   const segAt=zz=>{
     for(let i=0;i<segs.length-1;i++){
       if(segs[i+1].z>=zz){
@@ -2038,6 +2079,9 @@ function drawCockpit(ctx,W,H,r,cache){
     }
     return segs[segs.length-1];
   };
+
+  // 高速并入 / 驶出
+  for(const ev of (cache.hw||[])) drawRamp(ev);
 
   // 起点/终点门
   const dEnd=path.length?path[path.length-1].d:0;
