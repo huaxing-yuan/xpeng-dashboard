@@ -1928,6 +1928,7 @@ function drawCockpit(ctx,W,H,r,cache){
 
   const scrollD=scrollAtTime(path,replay.t);
   replay.roadDist=dNow;
+  replay.signedDist=scrollD;
   replay.curv=curvAtDist(path,dNow);
 
   // 车身侧倾：G 越大，地平线倾斜越明显
@@ -2037,12 +2038,12 @@ function drawCockpit(ctx,W,H,r,cache){
 
   // 起点/终点门
   const dEnd=path.length?path[path.length-1].d:0;
-  const gStart=15-dNow;
-  if(dNow<15 && gStart>3){
+  const gStart=15-scrollD;
+  if(scrollD<15 && gStart>3){
     const g=segAt(gStart);
     drawGate(ctx,cx+(g.x-laneShift-laneHalf-0.5)*g.scale,cx+(g.x-laneShift+laneHalf+0.5)*g.scale,g.y,g.scale,'start');
   }
-  const gEnd=dEnd-dNow;
+  const gEnd=dEnd-scrollD;
   if(gEnd>3 && gEnd<140){
     const g=segAt(gEnd);
     drawGate(ctx,cx+(g.x-laneShift-laneHalf-0.5)*g.scale,cx+(g.x-laneShift+laneHalf+0.5)*g.scale,g.y,g.scale,'finish');
@@ -2051,7 +2052,7 @@ function drawCockpit(ctx,W,H,r,cache){
   // 路口的红绿灯：停在灯前时红灯，踩油门起步时变绿
   const stop=(gname==='R'||gname==='P')?null:relevantStop(cache.stops||[],dNow,replay.t);
   if(stop){
-    const zl=stop.d0+14-dNow;
+    const zl=stop.d0+14-scrollD;
     if(zl>4 && zl<120){
       const segL=segAt(zl);
       const px=cx+(segL.x-laneShift+laneHalf+0.9)*segL.scale;
