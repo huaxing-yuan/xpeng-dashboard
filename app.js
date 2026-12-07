@@ -1775,15 +1775,6 @@ function drawCockpit(ctx,W,H,r,cache){
         ctx.fillRect(px-cw/2, a.y-1.5, cw, 3);
       }
     }
-    if(Math.floor(za/6)%2===0){
-      const wa=Math.max(0.6,0.09*a.scale), wb=Math.max(0.6,0.09*b.scale);
-      ctx.beginPath();
-      ctx.moveTo(cx+roadC(a)*a.scale-wa,a.y);
-      ctx.lineTo(cx+roadC(a)*a.scale+wa,a.y);
-      ctx.lineTo(cx+roadC(b)*b.scale+wb,b.y);
-      ctx.lineTo(cx+roadC(b)*b.scale-wb,b.y);
-      ctx.closePath(); ctx.fillStyle=`rgba(225,235,255,${0.5*fade})`; ctx.fill();
-    }
   }
 
   for(const side of [-1,1]){
