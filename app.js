@@ -1317,6 +1317,20 @@ function replayTrace(sp){
     }
   }
   if(run && run.t1-run.t0>=4) stops.push(run);
+  // 走走停停的拥堵：连续至少 3 次短停，期间速度一直不超过 30
+  for(const st of stops) st.jam=false;
+  for(let i=0;i<stops.length;){
+    let j=i;
+    while(j+1<stops.length){
+      const a=stops[j], b=stops[j+1];
+      if(a.g.has('R')||a.g.has('P')||b.g.has('R')||b.g.has('P')) break;
+      let vmax=0;
+      for(const e of path){ if(e.t>=a.t1 && e.t<=b.t0) vmax=Math.max(vmax,e.v); }
+      if(b.t0-a.t1<=60 && b.d0-a.d1<=150 && b.d0-a.d1>=6 && vmax>=8 && vmax<=30) j++; else break;
+    }
+    if(j-i>=2) for(let k=i;k<=j;k++) stops[k].jam=true;
+    i=Math.max(j,i+1);
+  }
   const hw=[];
   for(let i=1;i<path.length;i++){
     const v0=path[i-1].v, v1=path[i].v;
@@ -1874,9 +1888,53 @@ function drawCockpit(ctx,W,H,r,cache){
     drawGate(ctx,cx+(g.x-laneShift-laneHalf-0.5)*g.scale,cx+(g.x-laneShift+laneHalf+0.5)*g.scale,g.y,g.scale,'finish');
   }
 
+  // 堵车时画前方车流，代替红绿灯
+  const drawJam=()=>{
+    const stopped=speed<3;
+    const zs=[8,12,17,23,31,42,56,74,96];
+    for(let n=0;n<zs.length;n++){
+      const zz=zs[n];
+      const g=segAt(zz);
+      const sc=g.scale;
+      if(!sc) continue;
+      const off=((n%3)-1)*0.32;
+      const px=cx+(g.x-laneShift+off)*sc;
+      const fade=clamp(1-zz/110,0,1);
+      if(fade<=0.03) continue;
+      const w=1.85*sc, h=1.45*sc;
+      ctx.beginPath();
+      ctx.moveTo(px-w*0.46, g.y);
+      ctx.lineTo(px+w*0.46, g.y);
+      ctx.lineTo(px+w*0.42, g.y-h*0.42);
+      ctx.lineTo(px+w*0.30, g.y-h*0.95);
+      ctx.lineTo(px-w*0.30, g.y-h*0.95);
+      ctx.lineTo(px-w*0.42, g.y-h*0.42);
+      ctx.closePath();
+      ctx.fillStyle=`rgba(13,20,36,${0.62*fade})`; ctx.fill();
+      ctx.strokeStyle=`rgba(190,210,240,${0.26*fade})`; ctx.lineWidth=Math.max(1,0.03*sc); ctx.stroke();
+      const lamp=stopped?0.95:0.55;
+      const lw=w*0.20, lh=Math.max(1.5,h*0.09), ly=g.y-h*0.55;
+      if(stopped){
+        ctx.save();
+        ctx.shadowColor='rgba(255,60,60,.85)'; ctx.shadowBlur=Math.max(4,0.10*sc);
+        ctx.fillStyle=`rgba(255,70,70,${lamp*fade})`;
+        ctx.fillRect(px-w*0.36-lw/2, ly, lw, lh);
+        ctx.fillRect(px+w*0.36-lw/2, ly, lw, lh);
+        ctx.restore();
+      } else {
+        ctx.fillStyle=`rgba(255,90,80,${lamp*fade})`;
+        ctx.fillRect(px-w*0.36-lw/2, ly, lw, lh);
+        ctx.fillRect(px+w*0.36-lw/2, ly, lw, lh);
+      }
+    }
+  };
+
   // 路口的红绿灯：停在灯前时红灯，踩油门起步时变绿
   const stop=(gname==='R'||gname==='P')?null:relevantStop(cache.stops||[],dNow,replay.t);
-  if(stop){
+  if(stop && stop.jam){
+    replay.light='off';
+    drawJam();
+  } else if(stop){
     const zl=stop.d0+14-scrollD;
     if(zl>4 && zl<120){
       const segL=segAt(zl);
@@ -3623,7 +3681,7 @@ window.addEventListener('drop',e=>{
 
 /* ================= 对外测试 / 自动化接口 ================= */
 window.__xpeng={
-  state, data, FILES, I18N, gearName,
+  state, data, FILES, I18N, gearName, replayTrace,
   get lang(){ return lang; },
   setLang,
   async loadTexts(arr){
