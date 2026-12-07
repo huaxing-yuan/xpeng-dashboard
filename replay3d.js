@@ -444,7 +444,7 @@ renderer.toneMappingExposure=1.05;
 stage.appendChild(renderer.domElement);
 
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(62, 1, 0.1, 1600);
+const camera=new THREE.PerspectiveCamera(62, 1, 0.5, 1600);
 camera.rotation.order='YXZ';
 scene.add(camera);
 
@@ -538,9 +538,12 @@ function createStrip(opt){
   const pAttr=new THREE.BufferAttribute(pos,3); pAttr.setUsage(THREE.DynamicDrawUsage);
   const uAttr=new THREE.BufferAttribute(uv,2); uAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setIndex(idx); geo.setAttribute('position',pAttr); geo.setAttribute('uv',uAttr);
+  const nrm=new Float32Array(MAXS*2*3);
+  for(let i=0;i<MAXS*2;i++) nrm[i*3+1]=1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm,3));
   const mat=opt.standard
     ? new THREE.MeshStandardMaterial({ color:opt.color||0xffffff, map:opt.map||null, roughness:opt.roughness===undefined?0.9:opt.roughness, metalness:0.02 })
-    : new THREE.MeshBasicMaterial({ color:opt.color||0xffffff, map:opt.map||null, transparent:true, opacity:opt.opacity===undefined?1:opt.opacity, depthWrite:false, side:THREE.DoubleSide });
+    : new THREE.MeshBasicMaterial({ color:opt.color||0xffffff, map:opt.map||null, transparent:true, opacity:opt.opacity===undefined?1:opt.opacity, depthWrite:false, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 });
   const mesh=new THREE.Mesh(geo,mat);
   mesh.frustumCulled=false;
   mesh.renderOrder=opt.order||0;
@@ -558,8 +561,14 @@ function updateStrip(st, dNow, laneShift){
     const off=typeof o.offset==='function'?o.offset(zz):(o.offset||0);
     const hw=typeof o.width==='function'?o.width(zz):(o.width||0);
     const y=q.y+(o.yOff||0);
-    pos[i*6+0]=cx0+nx*(off-hw); pos[i*6+1]=y; pos[i*6+2]=cz0+nz*(off-hw);
-    pos[i*6+3]=cx0+nx*(off+hw); pos[i*6+4]=y; pos[i*6+5]=cz0+nz*(off+hw);
+    if(o.vertical){
+      const hh=o.height||0.8;
+      pos[i*6+0]=cx0+nx*off; pos[i*6+1]=y;   pos[i*6+2]=cz0+nz*off;
+      pos[i*6+3]=cx0+nx*off; pos[i*6+4]=y+hh; pos[i*6+5]=cz0+nz*off;
+    } else {
+      pos[i*6+0]=cx0+nx*(off-hw); pos[i*6+1]=y; pos[i*6+2]=cz0+nz*(off-hw);
+      pos[i*6+3]=cx0+nx*(off+hw); pos[i*6+4]=y; pos[i*6+5]=cz0+nz*(off+hw);
+    }
     uv[i*4+0]=0; uv[i*4+1]=(dNow+zz)/(o.vScale||12);
     uv[i*4+2]=1; uv[i*4+3]=(dNow+zz)/(o.vScale||12);
   }
@@ -595,14 +604,35 @@ function makeDashTexture(){
   tex.wrapS=THREE.ClampToEdgeWrapping; tex.wrapT=THREE.RepeatWrapping;
   return tex;
 }
-const terrainStrip=createStrip({ offset:0, width:90, color:0x1b241b, standard:true, roughness:1, yOff:-0.06, order:0 });
+function makeRailTexture(){
+  const c=document.createElement('canvas'); c.width=32; c.height=128;
+  const g=c.getContext('2d');
+  g.clearRect(0,0,32,128);
+  // 立柱(每 6 m 一根)
+  g.fillStyle='rgba(148,158,172,.95)';
+  g.fillRect(0,0,19,9);
+  // 波形护栏板
+  g.fillStyle='rgba(206,214,226,.95)';
+  g.fillRect(17,0,9,128);
+  g.fillStyle='rgba(176,186,200,.95)';
+  g.fillRect(24,0,2,128);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=THREE.ClampToEdgeWrapping; tex.wrapT=THREE.RepeatWrapping;
+  tex.encoding=THREE.sRGBEncoding;
+  return tex;
+}
+const terrainLStrip=createStrip({ offset:-47.1, width:42.9, color:0x1b241b, standard:true, roughness:1, yOff:-0.05, order:0 });
+const terrainRStrip=createStrip({ offset: 47.1, width:42.9, color:0x1b241b, standard:true, roughness:1, yOff:-0.05, order:0 });
 const roadStrip=createStrip({ offset:0, width:4.2, map:makeAsphaltTexture(), standard:true, roughness:0.93, yOff:0, order:1, vScale:12 });
 const edgeLStrip=createStrip({ offset:-3.5, width:0.07, color:0xe8eef6, yOff:0.02, order:2 });
 const edgeRStrip=createStrip({ offset: 3.5, width:0.07, color:0xe8eef6, yOff:0.02, order:2 });
 const centerStrip=createStrip({ offset:0, width:0.07, color:0xe8eef6, map:makeDashTexture(), yOff:0.02, order:2 });
+const railTex=makeRailTexture();
+const railLStrip=createStrip({ offset:-4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
+const railRStrip=createStrip({ offset: 4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
 const roadMat=roadStrip.mat;
-const STRIPS=[terrainStrip, roadStrip, edgeLStrip, edgeRStrip, centerStrip];
-const lineMats=[edgeLStrip.mat, edgeRStrip.mat, centerStrip.mat];
+const STRIPS=[terrainLStrip, terrainRStrip, roadStrip, edgeLStrip, edgeRStrip, centerStrip, railLStrip, railRStrip];
+const lineMats=[edgeLStrip.mat, edgeRStrip.mat, centerStrip.mat, railLStrip.mat, railRStrip.mat];
 
 /* ---- 前灯光斑(夜间) ---- */
 const POOLS=60;
@@ -670,7 +700,7 @@ function buildProps(){
   for(let d=10; d<total-10; d+=12.5){
     for(const side of [-1,1]){
       if(rnd()<0.14) continue;
-      const off=side*(5.4+rnd()*5.0);
+      const off=side*(6.2+rnd()*5.0);
       const q=pathAt(d);
       const x=q.x+Math.cos(q.th)*off;
       const z=q.z+Math.sin(q.th)*off;
@@ -870,7 +900,7 @@ function applyEnvironment(t){
   roadMat.roughness=rainy?0.45:0.93;
   roadMat.color.setScalar(rainy?0.75:1);
   for(const m of lineMats) m.color.setScalar(0.25+0.75*day);
-  terrainStrip.mat.color.copy(C('#1b241b')).multiplyScalar(0.3+0.7*day);
+  for(const ts of [terrainLStrip, terrainRStrip]) ts.mat.color.copy(C('#1b241b')).multiplyScalar(0.3+0.7*day);
 
   // 车灯:夜间(以及日出日落前后)自动开
   const night=clamp((0.03-el)/0.12,0,1);
