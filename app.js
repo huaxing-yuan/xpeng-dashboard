@@ -1694,6 +1694,50 @@ function drawCockpit(ctx,W,H,r,cache){
   grad.addColorStop(1,'#0d1422');
   ctx.fillStyle=grad; ctx.fill();
 
+  // 左侧车道：高速时双车道，匝道/低速时单车道
+  let entryAhead=0, entryBehind=0, exitBehind=0;
+  for(const ev of (cache.hw||[])){
+    const ze=ev.d-scrollD;
+    if(ev.type==='enter'){
+      if(ze>0) entryAhead=1;
+      else entryBehind=Math.max(entryBehind,clamp(1+ze/25,0,1));
+    } else if(ze<0) exitBehind=Math.max(exitBehind,clamp(1+ze/25,0,1));
+  }
+  const laneA=clamp((speed-52)/18,0,1)*(1-entryAhead)*(1-entryBehind)*(1-exitBehind);
+  replay.laneA=laneA;
+  if(laneA>0.03){
+    ctx.save(); ctx.globalAlpha=laneA;
+    ctx.beginPath();
+    segs.forEach((s,i)=>{ const px=cx+(roadC(s)-laneHalf-3.5)*s.scale; i?ctx.lineTo(px,s.y):ctx.moveTo(px,s.y); });
+    for(let i=segs.length-1;i>=0;i--){ const s=segs[i]; ctx.lineTo(cx+(roadC(s)-laneHalf)*s.scale,s.y); }
+    ctx.closePath(); ctx.fillStyle=grad; ctx.fill();
+    for(const [z0,z1,lw,col] of [
+      [0,45,2,'rgba(230,240,255,.72)'],
+      [45,90,2,'rgba(230,240,255,.4)'],
+      [90,140,1.5,'rgba(230,240,255,.16)']
+    ]){
+      ctx.beginPath();
+      let started=false;
+      for(const s of segs){
+        if(s.z<z0 || s.z>z1) continue;
+        const px=cx+(roadC(s)-laneHalf-3.5)*s.scale;
+        if(!started){ ctx.moveTo(px,s.y); started=true; } else ctx.lineTo(px,s.y);
+      }
+      if(started){ ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke(); }
+    }
+    for(let i=0;i<segs.length-1;i++){
+      const a=segs[i], b=segs[i+1];
+      const za=a.z+scrollD, zb=b.z+scrollD;
+      if(Math.floor(za/6)===Math.floor(zb/6) || Math.floor(za/6)%2) continue;
+      const wa=Math.max(0.6,0.09*a.scale), wb=Math.max(0.6,0.09*b.scale);
+      const xa=cx+(roadC(a)-laneHalf)*a.scale, xb=cx+(roadC(b)-laneHalf)*b.scale;
+      ctx.beginPath();
+      ctx.moveTo(xa-wa,a.y); ctx.lineTo(xa+wa,a.y); ctx.lineTo(xb+wb,b.y); ctx.lineTo(xb-wb,b.y);
+      ctx.closePath(); ctx.fillStyle='rgba(225,235,255,.5)'; ctx.fill();
+    }
+    ctx.restore();
+  }
+
   for(let i=0;i<segs.length-1;i++){
     const a=segs[i], b=segs[i+1];
     const za=a.z+scrollD, zb=b.z+scrollD;
@@ -1735,6 +1779,8 @@ function drawCockpit(ctx,W,H,r,cache){
   }
 
   for(const side of [-1,1]){
+    ctx.save();
+    if(side<0) ctx.globalAlpha=1-laneA;
     for(const [z0,z1,lw,col] of [
       [0,45,7,'rgba(94,168,255,.10)'],
       [0,45,2,'rgba(230,240,255,.72)'],
@@ -1750,6 +1796,7 @@ function drawCockpit(ctx,W,H,r,cache){
       }
       if(started){ ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke(); }
     }
+    ctx.restore();
   }
 
   const drawRamp=ev=>{
@@ -1758,11 +1805,13 @@ function drawCockpit(ctx,W,H,r,cache){
     const enter=ev.type==='enter';
     // 主路始终画在我们旁边：驶入时在左，驶出时在转弯的另一侧
     const mside=enter?-1:-(ev.side||1);
-    const vis=clamp(1-(Math.abs(ze)-60)/80,0,1);
+    let vis=clamp(1-(Math.abs(ze)-60)/80,0,1);
+    if(enter) vis*=1-entryBehind;
     if(vis<=0.02) return;
     const near=[], mid=[], far=[];
     for(const s of segs){
       const dzs=enter?ze-s.z:s.z-ze;      // 距离汇入/驶出点的远近
+      if(!enter && dzs<0) continue;
       const off=clamp(dzs*0.22,0,enter?6.5:6.0);
       const xe=cx+(roadC(s)+mside*laneHalf)*s.scale;
       near.push({x:xe+mside*off*s.scale, y:s.y, xm:xe, off});
