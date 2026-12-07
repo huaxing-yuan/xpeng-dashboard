@@ -4,7 +4,7 @@
 
 ## English
 
-A single-file, front-end-only dashboard for driving-data exports, with a **Chinese / English / French** interface (English by default).
+A front-end-only dashboard for driving-data exports, with a **Chinese / English / French** interface (English by default). No build step: plain HTML, CSS and JavaScript.
 
 Open `index.html`, drop in the CSV files exported by your vehicle, and explore. No server, no install, no internet connection needed. Everything is parsed locally in your browser and **never uploaded anywhere**.
 
@@ -58,7 +58,7 @@ Sign in to your XPENG account and download your driving data: <https://www.xpeng
 
 - All parsing, statistics and drawing happen in the browser. There is no backend and no request uploads data.
 - This repository contains no real vehicle data. Do not commit CSVs containing a VIN to a public repository.
-- The page is a static HTML file (about 140 KB) with no third-party dependency and no CDN.
+- The page is plain static files (`index.html`, `styles.css`, `app.js`) with no third-party dependency and no CDN.
 
 ## Development
 
@@ -68,7 +68,7 @@ There is no build step: edit `index.html` directly. All charts are drawn with th
 
 ## Français
 
-Tableau de bord XPENG en un seul fichier HTML, sans dépendance ni serveur, avec une interface en **chinois / anglais / français** (anglais par défaut).
+Tableau de bord XPENG purement front-end, sans dépendance ni serveur, avec une interface en **chinois / anglais / français** (anglais par défaut). Aucune étape de build : HTML, CSS et JavaScript simples.
 
 Ouvrez `index.html`, déposez les fichiers CSV exportés par votre véhicule et explorez. Aucun serveur, aucune installation, aucune connexion Internet nécessaire : tout est analysé localement dans votre navigateur et **rien n'est envoyé où que ce soit**.
 
@@ -95,13 +95,13 @@ Téléchargez `index.html` et ouvrez-le par double-clic, puis déposez les CSV. 
 
 ### Confidentialité
 
-Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne contient aucune donnée réelle de véhicule ; ne validez pas de CSV contenant un VIN dans un dépôt public. Le fichier fait environ 140 Ko, sans dépendance externe.
+Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne contient aucune donnée réelle de véhicule ; ne validez pas de CSV contenant un VIN dans un dépôt public. Les fichiers sont statiques (`index.html`, `styles.css`, `app.js`), sans dépendance externe.
 
 ---
 
 ## 中文
 
-单文件、纯前端的行车数据看板，支持 **中文 / English / Français** 三种界面语言（默认英文）。
+纯前端的行车数据看板，支持 **中文 / English / Français** 三种界面语言（默认英文）。无需构建，直接是 HTML / CSS / JavaScript。
 
 打开 `index.html`，把车辆导出的 CSV 拖进去即可。无需服务器、无需安装、无需联网，数据只在浏览器本地解析，**不会上传到任何地方**。
 
@@ -128,4 +128,4 @@ Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne con
 
 ### 隐私
 
-所有解析、统计和绘图都在浏览器本地完成，没有后端，也不会上传数据。仓库不包含任何真实车辆数据；请勿把含 VIN 的 CSV 提交到公开仓库。页面约 140 KB，无第三方依赖和 CDN。
+所有解析、统计和绘图都在浏览器本地完成，没有后端，也不会上传数据。仓库不包含任何真实车辆数据；请勿把含 VIN 的 CSV 提交到公开仓库。页面由 `index.html`、`styles.css`、`app.js` 三个静态文件组成，无第三方依赖和 CDN。
