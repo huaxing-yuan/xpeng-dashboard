@@ -476,6 +476,8 @@ const skyMesh=new THREE.Mesh(
         float md=max(dot(d, normalize(moonDir)),0.0);
         col+=moonColor*(pow(md,900.0)*1.6+pow(md,24.0)*0.10);
         gl_FragColor=vec4(col,1.0);
+        #include <tonemapping_fragment>
+        #include <encodings_fragment>
       }`
   })
 );
@@ -542,7 +544,7 @@ function createStrip(opt){
   for(let i=0;i<MAXS*2;i++) nrm[i*3+1]=1;
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm,3));
   const mat=opt.standard
-    ? new THREE.MeshStandardMaterial({ color:opt.color||0xffffff, map:opt.map||null, roughness:opt.roughness===undefined?0.9:opt.roughness, metalness:0.02 })
+    ? new THREE.MeshStandardMaterial({ color:opt.color||0xffffff, map:opt.map||null, roughness:opt.roughness===undefined?0.9:opt.roughness, metalness:0.02, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 })
     : new THREE.MeshBasicMaterial({ color:opt.color||0xffffff, map:opt.map||null, transparent:true, opacity:opt.opacity===undefined?1:opt.opacity, depthWrite:false, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 });
   const mesh=new THREE.Mesh(geo,mat);
   mesh.frustumCulled=false;
@@ -622,7 +624,7 @@ function makeRailTexture(){
   return tex;
 }
 // 高度场地形: 跟随相机的网格, 每个顶点高度取自路面高程
-const TER_SIZE=1000, TER_SEG=72;
+const TER_SIZE=1800, TER_SEG=90;
 const terrainGeo=new THREE.PlaneGeometry(TER_SIZE,TER_SIZE,TER_SEG,TER_SEG);
 terrainGeo.rotateX(-Math.PI/2);
 const terrainMat=new THREE.MeshStandardMaterial({ color:0x1b241b, roughness:1 });
@@ -631,11 +633,15 @@ terrainMesh.frustumCulled=false;
 scene.add(terrainMesh);
 function updateTerrain(dNow, car){
   const arr=terrainGeo.attributes.position.array;
-  const fx=Math.sin(car.th), fz=-Math.cos(car.th);
   for(let i=0;i<arr.length;i+=3){
-    const ahead=arr[i]*fx+arr[i+2]*fz;
-    const d=clamp(dNow+ahead, 0, TRACE.total+300);
-    arr[i+1]=pathAt(d).y-0.22;
+    const wx=arr[i], wz=arr[i+2];
+    let d=dNow;
+    for(let it=0; it<2; it++){
+      const q=pathAt(d);
+      const fx=Math.sin(q.th), fz=-Math.cos(q.th);
+      d=clamp(d + (wx-q.x)*fx + (wz-q.z)*fz, 0, TRACE.total+300);
+    }
+    arr[i+1]=pathAt(d).y-0.45;
   }
   terrainGeo.attributes.position.needsUpdate=true;
   terrainMesh.position.set(car.x, 0, car.z);
@@ -988,7 +994,7 @@ function updateScene(t, env){
 
   // 跟随相机的背景
   skyMesh.position.copy(camera.position);
-  hills.position.set(camera.position.x, 0, camera.position.z);
+  hills.position.set(camera.position.x, car.y-30, camera.position.z);
   stars.position.copy(camera.position);
   rain.position.set(camera.position.x, car.y, camera.position.z);
 
@@ -1140,7 +1146,7 @@ function bind(){
 }
 
 /* ---- 启动 ---- */
-window.__r3d={ data, replay, get trace(){ return TRACE; }, get span(){ return sp; } };
+window.__r3d={ data, replay, terrainGeo, terrainMesh, get trace(){ return TRACE; }, get span(){ return sp; } };
 bind();
 resize();
 requestAnimationFrame(frame);
