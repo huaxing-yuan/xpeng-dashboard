@@ -1682,6 +1682,7 @@ function frame(ts){
     envInfo=applyEnvironment(replay.t);
     envInfo.dt=dt;
     updateScene(replay.t, envInfo);
+    if(ts-profileLastTs>66){ profileLastTs=ts; drawProfile3(); }
   }
   renderer.render(scene, camera);
 }
@@ -1692,8 +1693,84 @@ function resize(){
   renderer.setSize(w,h,false);
   camera.aspect=w/h;
   camera.updateProjectionMatrix();
+  drawProfile3();
 }
 window.addEventListener('resize', resize);
+
+const PROFILE_PAD={l:36,r:10,t:8,b:16};
+let profileLastTs=0;
+function drawProfile3(){
+  const canvas=document.getElementById('r3dProfile');
+  if(!canvas) return;
+  const wrap=canvas.parentElement;
+  const W=wrap.clientWidth, H=wrap.clientHeight;
+  if(W<60||H<30) return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  if(canvas.width!==Math.round(W*dpr)||canvas.height!==Math.round(H*dpr)){
+    canvas.width=Math.round(W*dpr); canvas.height=Math.round(H*dpr);
+    canvas.style.width=W+'px'; canvas.style.height=H+'px';
+  }
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  if(!sp) return;
+  const P=TRACE.path;
+  if(!P||!P.length) return;
+  const t0=sp.a, t1=Math.max(sp.a+1,sp.b);
+  const {l:padL,r:padR,t:padT,b:padB}=PROFILE_PAD;
+  const w=Math.max(1,W-padL-padR), h=Math.max(1,H-padT-padB);
+  let vmax=0;
+  for(const e of P) if(e.v>vmax) vmax=e.v;
+  vmax=Math.max(20,Math.ceil(vmax/10)*10);
+  const X=t=>padL+(t-t0)/(t1-t0)*w;
+  const Y=v=>padT+h-clamp(v/vmax,0,1)*h;
+  const font='11px ui-monospace,SFMono-Regular,Menlo,monospace';
+  ctx.font=font;
+  ctx.textAlign='right'; ctx.textBaseline='middle';
+  for(const v of [0, Math.round(vmax/2), vmax]){
+    const y=Y(v);
+    ctx.strokeStyle='rgba(255,255,255,.055)';
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+w,y); ctx.stroke();
+    ctx.fillStyle='#6f7fa8'; ctx.fillText(String(v),padL-6,y);
+  }
+  // 面积 + 曲线
+  ctx.beginPath(); ctx.moveTo(X(t0),Y(0));
+  for(const e of P) ctx.lineTo(X(e.t),Y(e.v));
+  ctx.lineTo(X(t1),Y(0)); ctx.closePath();
+  const grad=ctx.createLinearGradient(0,padT,0,padT+h);
+  grad.addColorStop(0,'rgba(94,168,255,.30)');
+  grad.addColorStop(1,'rgba(94,168,255,.02)');
+  ctx.fillStyle=grad; ctx.fill();
+  ctx.beginPath();
+  P.forEach((e,i)=>{ i?ctx.lineTo(X(e.t),Y(e.v)):ctx.moveTo(X(e.t),Y(e.v)); });
+  ctx.strokeStyle='rgba(94,168,255,.45)'; ctx.lineWidth=1.2; ctx.stroke();
+  // 已播放部分高亮
+  ctx.save();
+  ctx.beginPath(); ctx.rect(padL,padT,Math.max(0,X(replay.t)-padL),h); ctx.clip();
+  ctx.beginPath();
+  P.forEach((e,i)=>{ i?ctx.lineTo(X(e.t),Y(e.v)):ctx.moveTo(X(e.t),Y(e.v)); });
+  ctx.strokeStyle='#5ea8ff'; ctx.lineWidth=1.8; ctx.stroke();
+  ctx.restore();
+  // 播放头
+  const px=X(replay.t);
+  ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(px,padT); ctx.lineTo(px,padT+h); ctx.stroke();
+  ctx.beginPath(); ctx.arc(px,Y(speedAtTime(replay.t)),3,0,Math.PI*2);
+  ctx.fillStyle='#fff'; ctx.fill();
+  ctx.fillStyle='#6f7fa8'; ctx.textBaseline='top';
+  ctx.textAlign='left'; ctx.fillText(fmtClock(t0),padL,padT+h+4);
+  ctx.textAlign='right'; ctx.fillText(fmtClock(t1),padL+w,padT+h+4);
+}
+function profileSeekAt(clientX){
+  const canvas=document.getElementById('r3dProfile');
+  if(!canvas||!sp) return;
+  const rect=canvas.getBoundingClientRect();
+  const {l:padL,r:padR}=PROFILE_PAD;
+  const w=Math.max(1,rect.width-padL-padR);
+  const f=clamp((clientX-rect.left-padL)/w,0,1);
+  replay.t=sp.a+f*(sp.b-sp.a);
+  syncSeek(); updateHUD(); drawProfile3();
+}
 
 function syncSeek(){
   if(!sp) return;
@@ -1747,7 +1824,7 @@ function selectSession(idx){
   replayTrace(sp);
   replay.t=sp.a; replay.playing=false;
   buildProps();
-  refreshSessionList(); syncSeek(); updateStats(); updateHUD(); updatePlayBtn();
+  refreshSessionList(); syncSeek(); updateStats(); updateHUD(); updatePlayBtn(); drawProfile3();
 }
 
 /* ---- 播放控件 ---- */
@@ -1805,6 +1882,7 @@ function template3(){
       </div>
     </div>
   </div>
+  <div class="profile-wrap r3d-profile"><canvas id="r3dProfile"></canvas></div>
   <div class="replay-scrub"><input type="range" id="r3dSeek" min="0" max="1000" value="0" /></div>
   <div id="r3dStats" class="replay-stats"></div>
   <div class="r3d-note" data-r3d="note"></div>`;
@@ -1839,8 +1917,17 @@ function bindControls(host){
   if(seek) seek.addEventListener('input',e=>{
     if(!sp) return;
     replay.t=sp.a+(Number(e.target.value)/1000)*(sp.b-sp.a);
-    syncSeek(); updateHUD();
+    syncSeek(); updateHUD(); drawProfile3();
   });
+  const prof=q('#r3dProfile');
+  if(prof){
+    let down=false;
+    prof.addEventListener('pointerdown',e=>{ down=true; try{ prof.setPointerCapture(e.pointerId); }catch(_){} profileSeekAt(e.clientX); });
+    prof.addEventListener('pointermove',e=>{ if(down) profileSeekAt(e.clientX); });
+    const up=()=>{ down=false; };
+    prof.addEventListener('pointerup',up);
+    prof.addEventListener('pointercancel',up);
+  }
 }
 
 /* ---- 挂载 / 数据入口 ---- */
