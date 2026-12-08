@@ -453,6 +453,8 @@ const FIELD_ALIASES={
   energy:{
     rpm:[['ipur_actrotspd','ipuf_actrotspd','motor_speed','motorrpm','rotspd','rpm'],[/rot.*spd/i,/motor.*spd/i,/rpm/i,/转速/]],
     torque:[['ipur_acttorq','ipuf_acttorq','motor_torque','torque'],[/torq/i,/扭矩/]],
+    rpmF:[['ipuf_actrotspd','motor_speed_front','rpm_front'],[/front.*rot.*spd/i,/rot.*spd.*front/i,/前电机.*转速/i]],
+    torqueF:[['ipuf_acttorq','motor_torque_front','torque_front'],[/front.*torq/i,/torq.*front/i,/前电机.*扭矩/i]],
     volt:[['bms_battvolt','battvolt','battery_voltage','packvoltage','pack_voltage','hvvolt'],[/batt.*volt/i,/battery.*volt/i,/pack.*volt/i,/电压/]],
     curr:[['bms_battcurr','battcurr','battery_current','packcurrent','pack_current','hvcurrent'],[/batt.*curr/i,/battery.*curr/i,/pack.*curr/i,/电流/]],
     chrgPwr:[['ldcu_chrgpwr','chrgpwr','chargepower','charge_power','chargingpower','charging_power'],[/chg.*pwr/i,/charg.*power/i,/充电.*功率/i]],
@@ -477,7 +479,7 @@ const FIELD_ALIASES={
 const RANGE={
   speed:[0,300], longAcc:[-30,30], latAcc:[-30,30], odo:[0,2e6],
   steer:[-1200,1200], steerSpd:[-2000,2000], accPedal:[0,100], brake:[0,100], gear:[0,10],
-  rpm:[0,30000], torque:[-2000,2000], volt:[0,1e6], curr:[-1e6,1e6], chrgPwr:[0,1e6], power:[-1e6,1e6],
+  rpm:[0,30000], torque:[-2000,2000], rpmF:[0,30000], torqueF:[-2000,2000], volt:[0,1e6], curr:[-1e6,1e6], chrgPwr:[0,1e6], power:[-1e6,1e6],
   soc:[0,100], tMax:[-60,150], tMin:[-60,150], range:[0,1500],
   dFL:[0,9], dFR:[0,9], dRL:[0,9], dRR:[0,9], trunk:[0,9],
   tpFL:[0,1000], tpFR:[0,1000], tpRL:[0,1000], tpRR:[0,1000]
@@ -1287,6 +1289,7 @@ function ensureReplay3D(){
   if(!r3dLoading) r3dLoading=loadScriptOnce('three.min.js').then(()=>loadScriptOnce('replay3d.js'));
   return r3dLoading;
 }
+let r3dActivating=false;
 function activateReplay3D(){
   const host=document.getElementById('r3dHost');
   if(!host) return;
@@ -1295,11 +1298,15 @@ function activateReplay3D(){
     Replay3D.resize();
     return;
   }
+  if(r3dActivating) return;
+  r3dActivating=true;
   host.innerHTML='<div class="r3d-loading"><div class="spinner"></div><span>'+tr('replay3dLoading')+'</span></div>';
   ensureReplay3D().then(()=>{
+    r3dActivating=false;
     if(state.replayView!=='3d' || state.tab!=='replay') return;
     const h=document.getElementById('r3dHost');
     if(!h) return;
+    if(h.querySelector('#r3dStage')){ Replay3D.setActive(true); Replay3D.resize(); return; }
     h.innerHTML='';
     Replay3D.mount(h);
     Replay3D.setLang(lang);
@@ -1310,6 +1317,7 @@ function activateReplay3D(){
     Replay3D.setActive(true);
     Replay3D.resize();
   }).catch(err=>{
+    r3dActivating=false;
     console.error(err);
     const h=document.getElementById('r3dHost');
     if(h) h.innerHTML='<div class="r3d-loading">'+tr('replay3dError')+'</div>';

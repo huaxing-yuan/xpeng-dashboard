@@ -23,7 +23,7 @@ const I18N3D={
     dropTitle:'拖拽 CSV 到这里', dropSub:'或点击下方按钮选择文件', pick:'选择 CSV 文件',
     hint:'不需要联网 —— Three.js 已放在本地 three.min.js，双击本页即可离线打开。太阳/月亮位置按本机时区的时间计算；天气默认按日期自动生成，也可手动选择。',
     weather:'天气', auto:'自动', clear:'晴', cloudy:'多云', fog:'雾', rain:'雨',
-    jam:'堵车', accel:'加速', brake:'制动', max:'最高',
+    jam:'堵车', accel:'加速', brake:'制动', max:'最高', motorPower:'电机功率',
     note:'说明：太阳/月亮按回放时间和本机时区估算。看不到灯光状态，所以夜间自动开近光灯。天气在“自动”模式下按日期稳定生成。拖动画面可旋转视角，滚轮缩放；松手后镜头会慢慢回到车后。',
     stats:'{d} km · {m} · 最高 {v} km/h', session:'{t} · {d} · 最高 {v} km/h',
     noSession:'当前没有可回放的行驶记录',
@@ -37,7 +37,7 @@ const I18N3D={
     dropTitle:'Drop CSV files here', dropSub:'or choose them with the button below', pick:'Choose CSV files',
     hint:'No internet needed — Three.js is bundled locally as three.min.js, so double-clicking this page works offline. Sun and moon positions follow the replay time in your local timezone; weather is generated from the date by default and can be overridden.',
     weather:'Weather', auto:'Auto', clear:'Clear', cloudy:'Cloudy', fog:'Fog', rain:'Rain',
-    jam:'Traffic', accel:'Throttle', brake:'Brake', max:'max',
+    jam:'Traffic', accel:'Throttle', brake:'Brake', max:'max', motorPower:'Motor power',
     note:'Sun and moon follow the replay time in your local timezone. Light status is not in the data, so low beams switch on at night. In Auto mode the weather is stable for a given date. Drag to orbit and scroll to zoom; the camera eases back behind the car when you let go.',
     stats:'{d} km · {m} · max {v} km/h', session:'{t} · {d} · max {v} km/h',
     noSession:'No driving session to replay',
@@ -51,7 +51,7 @@ const I18N3D={
     dropTitle:'Déposez les CSV ici', dropSub:'ou choisissez-les avec le bouton ci-dessous', pick:'Choisir des fichiers CSV',
     hint:'Aucune connexion requise — Three.js est inclus localement (three.min.js) : un double-clic sur cette page fonctionne hors ligne. La position du soleil et de la lune suit l’heure de relecture dans votre fuseau horaire ; la météo est générée à partir de la date par défaut et peut être forcée.',
     weather:'Météo', auto:'Auto', clear:'Dégagé', cloudy:'Nuageux', fog:'Brouillard', rain:'Pluie',
-    jam:'Embouteillage', accel:'Accélérateur', brake:'Frein', max:'max',
+    jam:'Embouteillage', accel:'Accélérateur', brake:'Frein', max:'max', motorPower:'Puissance moteur',
     note:'Le soleil et la lune suivent l’heure de relecture dans votre fuseau horaire. L’état des feux n’est pas fourni : les feux de croisement s’allument la nuit. En mode Auto, la météo est stable pour une date donnée. Faites glisser pour orbiter, molette pour zoomer ; la caméra revient derrière la voiture au relâchement.',
     stats:'{d} km · {m} · max {v} km/h', session:'{t} · {d} · max {v} km/h',
     noSession:'Aucun trajet à relire',
@@ -140,6 +140,8 @@ const FIELD_ALIASES={
     power:[['bms_battpwr','battpower','battery_power','packpower','pack_power'],[/batt.*pwr/i,/battery.*power/i]],
     rpm:[['ipur_actrotspd','ipuf_actrotspd','motor_speed','motorrpm','rotspd','rpm'],[/rot.*spd/i,/motor.*spd/i,/rpm/i,/转速/]],
     torque:[['ipur_acttorq','ipuf_acttorq','motor_torque','torque'],[/torq/i,/扭矩/]],
+    rpmF:[['ipuf_actrotspd','motor_speed_front','rpm_front'],[/front.*rot.*spd/i,/rot.*spd.*front/i,/前电机.*转速/i]],
+    torqueF:[['ipuf_acttorq','motor_torque_front','torque_front'],[/front.*torq/i,/torq.*front/i,/前电机.*扭矩/i]],
     volt:[['bms_battvolt','battvolt','battery_voltage','packvoltage','pack_voltage','hvvolt'],[/batt.*volt/i,/battery.*volt/i,/pack.*volt/i,/电压/]],
     curr:[['bms_battcurr','battcurr','battery_current','packcurrent','pack_current','hvcurrent'],[/batt.*curr/i,/battery.*curr/i,/pack.*curr/i,/电流/]]
   },
@@ -148,10 +150,31 @@ const FIELD_ALIASES={
 const RANGE={
   speed:[0,300], longAcc:[-30,30], latAcc:[-30,30],
   steer:[-1200,1200], accPedal:[0,100], brake:[0,100], gear:[0,10],
-  soc:[0,100], power:[-1e6,1e6], rpm:[0,30000], torque:[-2000,2000], volt:[0,1e6], curr:[-1e6,1e6]
+  soc:[0,100], power:[-1e6,1e6], rpm:[0,30000], torque:[-2000,2000], rpmF:[0,30000], torqueF:[-2000,2000], volt:[0,1e6], curr:[-1e6,1e6]
 };
 const BAD={ speed:[255], soc:[255], volt:[1023], curr:[1023] };
 const ALL_KEYS=Object.keys(RANGE);
+
+// 电机功率: P(kW) = 扭矩(N·m) × 转速(rpm) × 2π / 60 / 1000
+// 正 = 驱动, 负 = 能量回收。前后电机同时有数据时相加。
+function rowMotorPower(r){
+  const rr=(r.rpm===null||r.rpm===undefined)?null:r.rpm;
+  const tr=(r.torque===null||r.torque===undefined)?null:r.torque;
+  const rf=(r.rpmF===null||r.rpmF===undefined)?null:r.rpmF;
+  const tf=(r.torqueF===null||r.torqueF===undefined)?null:r.torqueF;
+  if((rr===null||tr===null)&&(rf===null||tf===null)) return null;
+  const w=Math.PI*2/60/1000;
+  return ((rr||0)*(tr||0)+(rf||0)*(tf||0))*w;
+}
+function detectMotorPower(){
+  data.hasMotor=false;
+  for(const r of data.rows){
+    if((r.rpm!==null&&r.rpm!==undefined&&r.torque!==null&&r.torque!==undefined)||
+       (r.rpmF!==null&&r.rpmF!==undefined&&r.torqueF!==null&&r.torqueF!==undefined)){
+      data.hasMotor=true; break;
+    }
+  }
+}
 
 function buildColMap(type,header){
   const defs=FIELD_ALIASES[type]||{};
@@ -250,6 +273,7 @@ function buildData(){
   const rows=[...map.values()].sort((a,b)=>a.t-b.t);
   data.rows=rows;
   data.gap=computeGap(rows);
+  detectMotorPower();
   for(let i=1;i<rows.length;i++){
     if(rows[i].t-rows[i-1].t>data.gap) continue;
     for(const k of ALL_KEYS){
@@ -446,6 +470,12 @@ function replayTrace(sp){
     TRACE.cell=CELL; TRACE.spatial=hash;
   }
   TRACE.key=sp.a; TRACE.path=path; TRACE.stops=stops; TRACE.lcs=lcs; TRACE.total=d;
+  let maxP=0;
+  for(let i=sp.i0;i<=sp.i1;i++){
+    const p=rowMotorPower(rows[i]);
+    if(p!==null && Math.abs(p)>maxP) maxP=Math.abs(p);
+  }
+  sp.maxP=maxP||60;
   sp.distKm=d/1000;
   sp.movingS=path.reduce((n,e)=>n+(e.v>=1?1:0),0);
   return TRACE;
@@ -551,11 +581,16 @@ function sampleAtTime(t){
   const num=(x)=>x===null||x===undefined?null:x;
   const lerpF=(x,y)=>{ const X=num(x), Y=num(y); if(X===null&&Y===null) return 0; if(X===null) return Y; if(Y===null) return X; return X+(Y-X)*f; };
   const norm=(x)=>{ x=num(x); if(x===null) return 0; return x<=1?x*100:x; };
+  const pa=rowMotorPower(a), pb=rowMotorPower(b);
+  const mp=(pa===null&&pb===null)
+    ? lerpF(a.power,b.power)
+    : (pa===null?pb:(pb===null?pa:pa+(pb-pa)*f));
   return {
     v: lerpF(a.speed,b.speed),
     pe: norm(a.accPedal)+ (norm(b.accPedal)-norm(a.accPedal))*f,
     br: norm(a.brake)+ (norm(b.brake)-norm(a.brake))*f,
-    g: gearName(b.gear)||gearName(a.gear)
+    g: gearName(b.gear)||gearName(a.gear),
+    mp: mp===null?0:mp
   };
 }
 function speedAtTime(t){
@@ -1032,7 +1067,10 @@ const RM={
   pouch:new THREE.MeshStandardMaterial({ color:0xef935f, roughness:0.65 }),
   leg:new THREE.MeshStandardMaterial({ color:0xef8a3c, roughness:0.7 }),
   eye:new THREE.MeshStandardMaterial({ color:0x0d0d0f, roughness:0.25 }),
-  grip:new THREE.MeshStandardMaterial({ color:0x1a1a1e, roughness:0.9 })
+  grip:new THREE.MeshStandardMaterial({ color:0x1a1a1e, roughness:0.9 }),
+  chain:new THREE.MeshStandardMaterial({ color:0x3a3f46, roughness:0.55, metalness:0.7 }),
+  reflector:new THREE.MeshStandardMaterial({ color:0xff7a2a, roughness:0.4, emissive:0x361000, emissiveIntensity:0.6 }),
+  white:new THREE.MeshBasicMaterial({ color:0xffffff })
 };
 const R_UNIT_SPHERE=new THREE.SphereGeometry(1,18,12);
 function rBlob(rx,ry,rz,mat,x,y,z){
@@ -1049,13 +1087,21 @@ function rTube(a,b,r,mat,seg){
 }
 function rWheel(){
   const g=new THREE.Group();
-  const tire=new THREE.Mesh(new THREE.TorusGeometry(0.33,0.03,10,26),RM.tire); tire.rotation.y=Math.PI/2; g.add(tire);
-  const rim=new THREE.Mesh(new THREE.TorusGeometry(0.295,0.012,6,24),RM.metal); rim.rotation.y=Math.PI/2; g.add(rim);
-  const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.10,10),RM.metal); hub.rotation.z=Math.PI/2; g.add(hub);
-  for(let i=0;i<10;i++){
-    const a=i/10*TAU;
-    g.add(rTube(new THREE.Vector3(0,0,0), new THREE.Vector3(0,Math.cos(a)*0.295,Math.sin(a)*0.295),0.004,RM.metal,4));
+  const tire=new THREE.Mesh(new THREE.TorusGeometry(0.33,0.028,10,32),RM.tire); tire.rotation.y=Math.PI/2; g.add(tire);
+  const rim=new THREE.Mesh(new THREE.TorusGeometry(0.302,0.010,6,28),RM.metal); rim.rotation.y=Math.PI/2; g.add(rim);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.030,0.030,0.105,12),RM.metal); hub.rotation.z=Math.PI/2; g.add(hub);
+  for(const sx of [-0.040,0.040]){
+    const fl=new THREE.Mesh(new THREE.CylinderGeometry(0.052,0.052,0.008,12),RM.metal);
+    fl.rotation.z=Math.PI/2; fl.position.x=sx; g.add(fl);
   }
+  for(let i=0;i<16;i++){
+    const a=i/16*TAU, sx=(i%2?1:-1)*0.032;
+    g.add(rTube(new THREE.Vector3(sx,0,0), new THREE.Vector3(0,Math.cos(a)*0.298,Math.sin(a)*0.298),0.0032,RM.metal,4));
+  }
+  const valve=new THREE.Mesh(new THREE.CylinderGeometry(0.006,0.006,0.036,6),RM.metal);
+  valve.position.set(0,0.292,0); g.add(valve);
+  const refl=new THREE.Mesh(new THREE.BoxGeometry(0.012,0.048,0.028),RM.reflector);
+  refl.position.set(0.043,0.20,0); g.add(refl);
   return g;
 }
 function makeBone(r0,r1,mat){
@@ -1110,12 +1156,25 @@ bikeFrame.add(rTube(BB,SEAT,0.026,RM.frame));
 bikeFrame.add(rTube(BB,HEADB,0.030,RM.frame));
 bikeFrame.add(rTube(SEAT,HEADT,0.024,RM.frame));
 bikeFrame.add(rTube(HEADB,HEADT,0.034,RM.frame));
+{
+  const shell=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.14,12),RM.frame);
+  shell.rotation.z=Math.PI/2; shell.position.copy(BB); bikeFrame.add(shell);
+}
 for(const sx of [-0.05,0.05]){
   bikeFrame.add(rTube(new THREE.Vector3(sx,BB.y,BB.z), new THREE.Vector3(sx,RHUB.y,RHUB.z),0.014,RM.frame,6));
   bikeFrame.add(rTube(new THREE.Vector3(sx,SEAT.y,SEAT.z), new THREE.Vector3(sx,RHUB.y,RHUB.z),0.014,RM.frame,6));
 }
 bikeFrame.add(rTube(SEAT,new THREE.Vector3(0,0.74,0.32),0.016,RM.metal,6));
 bikeFrame.add(rBlob(0.075,0.03,0.16,RM.saddle,0,0.76,0.30));
+// 链条 + 飞轮 + 后拨
+{
+  const cx=0.066;
+  bikeFrame.add(rTube(new THREE.Vector3(cx,BB.y+0.085,BB.z), new THREE.Vector3(cx,RHUB.y+0.042,RHUB.z),0.0055,RM.chain,4));
+  bikeFrame.add(rTube(new THREE.Vector3(cx,BB.y-0.085,BB.z), new THREE.Vector3(cx,RHUB.y-0.042,RHUB.z),0.0055,RM.chain,4));
+  const sprocket=new THREE.Mesh(new THREE.TorusGeometry(0.042,0.007,5,18),RM.chain);
+  sprocket.rotation.y=Math.PI/2; sprocket.position.set(cx,RHUB.y,RHUB.z); bikeFrame.add(sprocket);
+  bikeFrame.add(rBlob(0.018,0.034,0.026,RM.chain,cx,RHUB.y-0.055,RHUB.z+0.02));
+}
 const wheelR=rWheel(); wheelR.name='wheelR'; wheelR.position.copy(RHUB); bikeFrame.add(wheelR);
 
 // 前叉/车把(转向)
@@ -1124,21 +1183,45 @@ const wheelF=rWheel(); wheelF.name='wheelF'; wheelF.position.set(0,FHUB.y-HEADT.
 for(const sx of [-0.05,0.05]) fork.add(rTube(new THREE.Vector3(sx,-0.02,0.0), new THREE.Vector3(sx,FHUB.y-HEADT.y,FHUB.z-HEADT.z),0.014,RM.frame,6));
 fork.add(rTube(new THREE.Vector3(0,0.0,0.0),new THREE.Vector3(0,0.12,0.02),0.018,RM.metal,6));
 fork.add(rTube(new THREE.Vector3(-0.22,0.12,0.02),new THREE.Vector3(0.22,0.12,0.02),0.014,RM.metal,8));
-for(const sx of [-1,1]) fork.add(rTube(new THREE.Vector3(sx*0.16,0.12,0.02),new THREE.Vector3(sx*0.23,0.12,0.02),0.020,RM.grip,6));
+for(const sx of [-1,1]){
+  fork.add(rTube(new THREE.Vector3(sx*0.16,0.12,0.02),new THREE.Vector3(sx*0.23,0.12,0.02),0.020,RM.grip,6));
+  fork.add(rTube(new THREE.Vector3(sx*0.19,0.12,0.02),new THREE.Vector3(sx*0.13,0.155,0.05),0.008,RM.metal,5));
+}
 fork.add(rBlob(0.025,0.02,0.025,RM.metal,0.11,0.15,0.01));
 {
   const basketMat=new THREE.MeshStandardMaterial({ color:0x8a5a2b, roughness:0.9 });
   const basket=new THREE.Mesh(new THREE.BoxGeometry(0.30,0.16,0.20), basketMat);
   basket.position.set(0,0.10,-0.30); fork.add(basket);
+  const slatMat=new THREE.MeshStandardMaterial({ color:0x6f4522, roughness:0.95 });
+  for(let i=-1;i<=1;i++){
+    const slat=new THREE.Mesh(new THREE.BoxGeometry(0.302,0.012,0.012),slatMat);
+    slat.position.set(0,0.10+i*0.05,-0.402); fork.add(slat);
+    for(const sx of [-1,1]){
+      const side=new THREE.Mesh(new THREE.BoxGeometry(0.012,0.012,0.202),slatMat);
+      side.position.set(sx*0.151,0.10+i*0.05,-0.30); fork.add(side);
+    }
+  }
+  for(const sx of [-0.12,0.12]) fork.add(rTube(new THREE.Vector3(sx,0.02,-0.22),new THREE.Vector3(sx,-0.02,-0.32),0.006,RM.metal,4));
   const fish=new THREE.Mesh(new THREE.ConeGeometry(0.045,0.22,6), RM.beak);
   fish.position.set(0.07,0.24,-0.30); fish.rotation.z=0.35; fish.rotation.x=-0.2; fork.add(fish);
+  const fish2=new THREE.Mesh(new THREE.ConeGeometry(0.032,0.17,6), RM.pouch);
+  fish2.position.set(-0.07,0.22,-0.30); fish2.rotation.z=-0.45; fish2.rotation.x=0.15; fork.add(fish2);
+  const refl=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.025,0.012),RM.reflector);
+  refl.position.set(0,0.10,-0.402); fork.add(refl);
 }
 bikeFrame.add(rBlob(0.03,0.02,0.015,new THREE.MeshBasicMaterial({color:0xff3020}),0,0.62,0.42));
 
 // 曲柄/牙盘
 const crank=new THREE.Group(); crank.name='crank'; crank.position.copy(BB); riderLean.add(crank);
 {
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.085,0.012,6,20),RM.metal); ring.rotation.y=Math.PI/2; ring.position.x=0.055; crank.add(ring);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.085,0.011,6,22),RM.metal);
+  ring.rotation.y=Math.PI/2; ring.position.x=0.055; crank.add(ring);
+  for(let i=0;i<14;i++){
+    const a=i/14*TAU;
+    const tooth=new THREE.Mesh(new THREE.BoxGeometry(0.010,0.014,0.010),RM.metal);
+    tooth.position.set(0.055,Math.cos(a)*0.096,Math.sin(a)*0.096);
+    crank.add(tooth);
+  }
   for(const sx of [0.06,-0.06]){
     const dir=sx>0?1:-1;
     crank.add(rTube(new THREE.Vector3(sx,0,0), new THREE.Vector3(sx,0.17*dir,0),0.012,RM.metal,6));
@@ -1146,28 +1229,45 @@ const crank=new THREE.Group(); crank.name='crank'; crank.position.copy(BB); ride
 }
 const pedals=[];
 for(let i=0;i<2;i++){
-  const ped=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.022,0.075),RM.grip);
-  riderLean.add(ped); pedals.push(ped);
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.022,0.075),RM.grip); g.add(body);
+  const refl=new THREE.Mesh(new THREE.BoxGeometry(0.010,0.026,0.048),RM.reflector);
+  refl.position.x=(i===0?0.054:-0.054); g.add(refl);
+  const spin=new THREE.Mesh(new THREE.CylinderGeometry(0.007,0.007,0.06,6),RM.metal);
+  spin.rotation.z=Math.PI/2; spin.position.x=(i===0?-0.06:0.06); g.add(spin);
+  riderLean.add(g); pedals.push(g);
 }
 
 // 鹈鹕 + 腿
 const pelican=new THREE.Group(); riderLean.add(pelican);
 pelican.add(rBlob(0.24,0.22,0.34,RM.feather,0,0.94,0.24));
 pelican.add(rBlob(0.20,0.18,0.20,RM.feather2,0,0.90,0.02));
-for(let i=-1;i<=1;i++){
-  const tail=new THREE.Mesh(new THREE.ConeGeometry(0.05,0.24,5),RM.feather2);
-  tail.position.set(i*0.06,0.99,0.55);
-  tail.rotation.x=Math.PI/2-0.25;
-  tail.rotation.z=i*0.15;
-  pelican.add(tail);
+pelican.add(rBlob(0.15,0.13,0.16,RM.feather,0,0.84,0.02));
+const tailG=new THREE.Group(); tailG.position.set(0,0.99,0.48); pelican.add(tailG);
+tailG.add(rBlob(0.10,0.06,0.08,RM.feather2,0,0,0.02));
+for(let i=-2;i<=2;i++){
+  const tail=new THREE.Mesh(new THREE.ConeGeometry(0.036,0.24,5),RM.feather2);
+  tail.position.set(i*0.042,0,0.08);
+  tail.rotation.x=Math.PI/2-0.22;
+  tail.rotation.z=i*0.13;
+  tailG.add(tail);
 }
 const neck=new THREE.Group(); neck.position.set(0,1.02,0.04); pelican.add(neck);
-neck.add(rBlob(0.11,0.13,0.11,RM.feather,0,0.04,0));
-neck.add(rBlob(0.095,0.11,0.095,RM.feather,0,0.14,-0.06));
-neck.add(rBlob(0.085,0.095,0.085,RM.feather,0,0.22,-0.11));
+for(let i=0;i<7;i++){
+  const t=i/6;
+  const r=0.118-0.032*t;
+  neck.add(rBlob(r*0.92,r,r*0.92,RM.feather,0,0.02+t*0.24,-t*0.125));
+}
 const headG=new THREE.Group(); headG.name='head'; headG.position.set(0,0.30,-0.16); neck.add(headG);
 headG.add(rBlob(0.105,0.095,0.11,RM.feather,0,0,0));
-for(const sx of [-1,1]) headG.add(rBlob(0.018,0.02,0.018,RM.eye,sx*0.06,0.03,-0.02));
+for(const sx of [-1,1]){
+  headG.add(rBlob(0.019,0.021,0.019,RM.eye,sx*0.06,0.03,-0.02));
+  headG.add(rBlob(0.006,0.007,0.006,RM.white,sx*0.064,0.037,-0.034));
+}
+for(let i=0;i<2;i++){
+  const cr=new THREE.Mesh(new THREE.ConeGeometry(0.015,0.10,5),RM.feather2);
+  cr.position.set(0,0.10,0.055+i*0.012); cr.rotation.x=0.55+i*0.18; headG.add(cr);
+}
 headG.add(rBlob(0.12,0.075,0.13,RM.frame,0,0.075,0.005));
 headG.add(rBlob(0.125,0.018,0.135,RM.tip,0,0.045,0.005));
 headG.add(rBlob(0.09,0.02,0.07,RM.frame,0,0.06,-0.10));
@@ -1178,27 +1278,44 @@ headG.add(rBlob(0.09,0.02,0.07,RM.frame,0,0.06,-0.10));
   headG.add(beak);
   headG.add(rBlob(0.06,0.055,0.17,RM.pouch,0,-0.07,-0.20));
 }
+// 手臂做成骨骼, 转向时跟着车把走
+const arms=[];
 for(const sx of [-1,1]){
-  const shoulder=new THREE.Vector3(sx*0.20,1.00,0.10);
-  const elbow=new THREE.Vector3(sx*0.30,0.90,-0.06);
-  const gripP=new THREE.Vector3(sx*0.21,0.77,-0.24);
-  pelican.add(rTube(shoulder,elbow,0.045,RM.feather,8));
-  pelican.add(rTube(elbow,gripP,0.035,RM.feather,8));
-  pelican.add(rBlob(0.045,0.035,0.05,RM.tip,gripP.x,gripP.y,gripP.z));
-  pelican.add(rBlob(0.05,0.10,0.16,RM.feather2,sx*0.26,0.90,-0.02));
+  const upper=makeBone(0.045,0.034,RM.feather);
+  const fore=makeBone(0.032,0.024,RM.feather);
+  const hand=rBlob(0.042,0.034,0.048,RM.tip,0,0,0);
+  const wing=rBlob(0.055,0.105,0.17,RM.feather2,sx*0.255,0.905,-0.005);
+  wing.rotation.x=-0.15; wing.rotation.z=sx*0.08;
+  const covert=rBlob(0.06,0.06,0.075,RM.feather,sx*0.21,0.99,0.055);
+  pelican.add(upper,fore,hand,wing,covert);
+  arms.push({sx,upper,fore,hand});
+}
+for(const sx of [-1,1]) for(let i=0;i<3;i++){
+  const f=new THREE.Mesh(new THREE.ConeGeometry(0.032,0.17,5),RM.feather2);
+  f.position.set(sx*(0.268+i*0.006),0.905-i*0.024,0.045+i*0.035);
+  f.rotation.x=Math.PI/2+0.10; f.rotation.z=sx*(0.05+i*0.06);
+  pelican.add(f);
 }
 const legs=[];
 for(const sx of [1,-1]){
   const thigh=makeBone(0.034,0.026,RM.leg);
   const shin=makeBone(0.024,0.018,RM.leg);
   const knee=rBlob(0.035,0.035,0.035,RM.leg,0,0,0);
-  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.085,0.020,0.12),RM.leg);
+  const foot=new THREE.Group();
+  for(let t=-1;t<=1;t++){
+    const toe=new THREE.Mesh(new THREE.BoxGeometry(0.020,0.013,0.085),RM.leg);
+    toe.position.set(t*0.026,-0.004,-0.040); toe.rotation.y=t*0.20; foot.add(toe);
+  }
+  const web=new THREE.Mesh(new THREE.BoxGeometry(0.070,0.007,0.045),RM.leg);
+  web.position.set(0,-0.006,-0.030); foot.add(web);
   thigh.name='thigh'+(sx>0?'R':'L'); shin.name='shin'+(sx>0?'R':'L'); foot.name='foot'+(sx>0?'R':'L');
-  riderLean.add(thigh,shin,knee,foot);
+  const cuff=rBlob(0.052,0.075,0.062,RM.feather,sx*0.12,0.82,0.22);
+  riderLean.add(thigh,shin,knee,foot,cuff);
   legs.push({ thigh, shin, knee, foot });
 }
 
-const riderState={ lean:0, pitch:0, wheel:0, crank:0, v:0, accel:0 };
+const Y_AXIS=new THREE.Vector3(0,1,0);
+const riderState={ lean:0, pitch:0, wheel:0, wheelVel:0, crank:0, cad:0, v:0, accel:0 };
 function updateRider(dt, car, k, v, animV){
   riderRoot.position.set(car.x, car.y, car.z);
   riderRoot.rotation.y=-car.th;
@@ -1213,34 +1330,58 @@ function updateRider(dt, car, k, v, animV){
   const targetPitch=clamp(riderState.accel*0.012,-0.07,0.07);
   riderState.pitch+=(targetPitch-riderState.pitch)*Math.min(1,dt*4.0);
   riderLean.rotation.set(riderState.pitch,0,-riderState.lean);
-  // 车轮
-  riderState.wheel-=animV*dt/0.33;
+  // 车轮: 带一点惯性, 暂停时慢慢停而不是瞬间定住
+  const targetWheel=animV/0.33;
+  riderState.wheelVel+=(targetWheel-riderState.wheelVel)*Math.min(1,dt*(animV>0.1?9:3));
+  riderState.wheel-=riderState.wheelVel*dt;
   wheelR.rotation.x=riderState.wheel;
   wheelF.rotation.x=riderState.wheel;
-  // 蹬车: 踏频随速度
-  if(animV>0.3) riderState.crank-=clamp(animV*2.0,1.0,9.0)*dt;
+  // 踏频: 随车速提高, 高速更快(约 160 rpm), 并做平滑
+  const targetCad=animV>0.3?clamp(animV*2.4,1.2,17.0):0;
+  riderState.cad+=(targetCad-riderState.cad)*Math.min(1,dt*(targetCad>riderState.cad?5.0:2.5));
+  if(riderState.cad>0.02) riderState.crank-=riderState.cad*dt;
   crank.rotation.x=riderState.crank;
   const phi=riderState.crank;
+  const bob=0.010*Math.sin(phi*2);
+  // 车把/前轮: 方向盘 540° 对应转弯半径 10.8 m, 前轮角 = atan(轴距 / R)
+  const delta=clamp(Math.atan(3.0*k),-0.32,0.32);
+  fork.rotation.y=-delta;
+  // 踏板 + 腿
   for(let i=0;i<2;i++){
     const s=i===0?1:-1;
     const a=phi+(s>0?0:Math.PI);
     const py=BB.y+0.17*Math.cos(a), pz=BB.z+0.17*Math.sin(a);
     pedals[i].position.set(s*0.12,py,pz);
     const hip=new THREE.Vector3(s*0.12,0.82,0.22);
-    const foot=new THREE.Vector3(s*0.12,py+0.02,pz);
+    const foot=new THREE.Vector3(s*0.12,py+0.015,pz);
     const knee=solveLeg(hip,foot,0.36,0.36);
     const leg=legs[i];
     placeBone(leg.thigh,hip,knee);
     placeBone(leg.shin,knee,foot);
     leg.knee.position.copy(knee);
-    leg.foot.position.set(s*0.12,py,pz);
+    leg.foot.position.set(s*0.12,py+0.012,pz);
   }
-  // 车把/前轮: 方向盘 540° 对应转弯半径 10.8 m, 前轮角 = atan(轴距 / R)
-  const delta=clamp(Math.atan(3.0*k),-0.32,0.32);
-  fork.rotation.y=-delta;
-  headG.rotation.y=-delta*0.6;
-  // 踩踏时身体轻微起伏
-  pelican.position.y=0.006*Math.sin(phi*2);
+  // 手臂跟随车把: 转向时手仍握在把套上
+  for(const arm of arms){
+    const sx=arm.sx;
+    const shoulder=new THREE.Vector3(sx*0.20,1.00,0.10);
+    const grip=new THREE.Vector3(sx*0.23,0.12,0.02).applyAxisAngle(Y_AXIS,-delta).add(HEADT);
+    grip.y-=bob;
+    const elbow=shoulder.clone().lerp(grip,0.52);
+    elbow.x=sx*0.30; elbow.y-=0.05; elbow.z+=0.03;
+    placeBone(arm.upper,shoulder,elbow);
+    placeBone(arm.fore,elbow,grip);
+    arm.hand.position.copy(grip);
+  }
+  // 身体/头部: 踩踏起伏、颈部稳定、尾巴摆动
+  pelican.position.y=bob;
+  neck.rotation.z=riderState.lean*0.28;
+  neck.rotation.x=0.02*Math.sin(phi*2+0.8);
+  headG.rotation.y=-delta*0.65;
+  headG.rotation.z=-riderState.lean*0.30;
+  headG.rotation.x=0.025*Math.sin(phi*2+1.4);
+  tailG.rotation.x=0.06*Math.sin(phi*2+0.4);
+  tailG.rotation.y=0.04*Math.sin(phi);
 }
 
 /* ---- 雨 ---- */
@@ -1339,6 +1480,19 @@ function updateHUD(){
   const gEl=document.getElementById('r3dGear'); if(gEl) gEl.textContent=smp.g||'–';
   const aEl=document.getElementById('r3dAcc'); if(aEl) aEl.style.width=clamp(smp.pe,0,100)+'%';
   const bEl=document.getElementById('r3dBrk'); if(bEl) bEl.style.width=clamp(smp.br,0,100)+'%';
+  // 电机功率: 正=驱动, 负=能量回收; 以零为中心向两侧展开
+  const pv=document.getElementById('r3dPwrVal');
+  const pb=document.getElementById('r3dPwrBar');
+  const pbox=document.getElementById('r3dPower');
+  if(pv&&pb&&pbox){
+    const kw=smp.mp||0;
+    pv.textContent=(kw>=0?'+':'−')+Math.abs(kw).toFixed(1);
+    pbox.classList.toggle('regen',kw<-0.05);
+    const full=Math.max(30,sp.maxP||60);
+    const w=clamp(Math.abs(kw)/full,0,1)*50;
+    if(kw<0){ pb.style.left=(50-w)+'%'; pb.style.width=w+'%'; }
+    else { pb.style.left='50%'; pb.style.width=w+'%'; }
+  }
 }
 
 function currentWeather(t){
@@ -1640,6 +1794,11 @@ function template3(){
         <div class="hb-speed"><span id="r3dSpeedVal">0</span><small>km/h</small></div>
         <div class="hb-gear" id="r3dGear">D</div>
       </div>
+      <div class="hb-power" id="r3dPower">
+        <div class="hb-power-val"><span id="r3dPwrVal">+0.0</span><small>kW</small></div>
+        <div class="hb-power-label" data-r3d="motorPower"></div>
+        <div class="pbar power"><i id="r3dPwrBar"></i></div>
+      </div>
       <div class="hb-pedals">
         <div class="pedal"><span data-r3d="accel"></span><div class="pbar"><i id="r3dAcc"></i></div></div>
         <div class="pedal"><span data-r3d="brake"></span><div class="pbar brake"><i id="r3dBrk"></i></div></div>
@@ -1688,13 +1847,14 @@ function bindControls(host){
 function mount(host){
   if(!host) return;
   hostEl=host;
-  if(!host.querySelector('#r3dStage')) host.innerHTML=template3();
-  stageEl=host.querySelector('#r3dStage');
-  if(stageEl&&renderer.domElement.parentNode!==stageEl) stageEl.appendChild(renderer.domElement);
-  if(host.dataset.r3dBound!=='1'){
+  // 只在新建模板时绑定控件，保证换新节点后监听不会丢
+  if(!host.querySelector('#r3dStage')){
+    host.innerHTML=template3();
     host.dataset.r3dBound='1';
     bindControls(host);
   }
+  stageEl=host.querySelector('#r3dStage');
+  if(stageEl&&renderer.domElement.parentNode!==stageEl) stageEl.appendChild(renderer.domElement);
   applyI18n3(host);
   resize();
 }
@@ -1726,6 +1886,7 @@ function initRows(rows, gap, gearMap, opts){
   data.rows=rows||[];
   data.gap=gap||180;
   data.gearMap=gearMap||new Map();
+  detectMotorPower();
   computeSessions();
   return startSession(opts);
 }
