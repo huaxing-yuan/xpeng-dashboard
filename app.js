@@ -21,7 +21,7 @@ const data = {
 };
 
 const state = {
-  tab:'dash', range:[0,0], charts:new Map(), built:false, drag:null, compress:true
+  tab:'dash', range:[0,0], charts:new Map(), built:false, drag:null, compress:true, replayView:'2d'
 };
 
 /* ================= 多语言 ================= */
@@ -35,7 +35,7 @@ const I18N = {
     hintName:'文件名包含 <code>operation</code> / <code>power_energy</code> / <code>status</code> 会自动识别，<br>主要看 <code>vin</code>、<code>timer</code> 等表头字段，不依赖文件名。',
     privacyTitle:'你的数据全在本地', privacyDesc:'不会上传到任何服务器，也不会离开你的浏览器。',
     downloadTitle:'还没有数据？', downloadDesc:'登录小鹏账户下载你的行车数据：',
-    localTitle:'想离线使用？', localDesc:'把 index.html、styles.css、app.js 放在同一文件夹，双击 index.html 即可本地打开，不需要服务器或联网。',
+    localTitle:'想离线使用？', localDesc:'把 index.html、styles.css、app.js、replay3d.html、replay3d.js、three.min.js 放在同一文件夹，双击 index.html 即可本地打开，不需要服务器或联网。',
     timeRange:'时间范围', compressGaps:'压缩无数据空档',
     overviewHint:'在下方拖动选择时段 · 拖两端调整范围 · 拖中间平移 · 双击恢复全部；图表默认压缩无数据的长间隔',
     tabDash:'概览', tabDrive:'驾驶', tabEnergy:'能量', tabBody:'车身',
@@ -83,6 +83,7 @@ const I18N = {
     tReplay:'行程回放', replaySession:'选择行程', replayPlay:'播放', replayPause:'暂停',
     replaySpeed:'倍速', replayEmpty:'当前没有可回放的行驶记录',
     replayStats:'里程 {d} · 行驶 {m} · 最高 {v} km/h', replayTime:'时间',
+    replayView:'视图', replay3dLoading:'正在加载 3D…', replay3dError:'3D 加载失败，请刷新页面重试。',
     exportCSV:'导出 CSV', exportPNG:'导出图片', exportDone:'已导出', noData:'暂无数据'
   },
   en:{
@@ -93,7 +94,7 @@ const I18N = {
     hintName:'File names containing <code>operation</code> / <code>power_energy</code> / <code>status</code> are detected automatically.<br>Detection uses headers such as <code>vin</code> and <code>timer</code>, not just the file name.',
     privacyTitle:'Your data stays local', privacyDesc:'Nothing is uploaded to any server and nothing leaves your browser.',
     downloadTitle:"Don't have your data yet?", downloadDesc:'Sign in to your XPENG account to download it:',
-    localTitle:'Want to use it offline?', localDesc:'Keep index.html, styles.css and app.js in one folder, then double-click index.html. No server or internet connection is required.',
+    localTitle:'Want to use it offline?', localDesc:'Keep index.html, styles.css, app.js, replay3d.html, replay3d.js and three.min.js in one folder, then double-click index.html. No server or internet connection is required.',
     timeRange:'Time range', compressGaps:'Compress gaps',
     overviewHint:'Drag to select a period · drag the handles to adjust · drag the middle to move · double-click to reset; long gaps are compressed by default',
     tabDash:'Overview', tabDrive:'Driving', tabEnergy:'Energy', tabBody:'Body',
@@ -141,6 +142,7 @@ const I18N = {
     tReplay:'Trip replay', replaySession:'Choose a trip', replayPlay:'Play', replayPause:'Pause',
     replaySpeed:'Speed', replayEmpty:'No driving session to replay',
     replayStats:'{d} · {m} driving · max {v} km/h', replayTime:'Time',
+    replayView:'View', replay3dLoading:'Loading 3D…', replay3dError:'3D failed to load. Refresh the page and try again.',
     exportCSV:'Export CSV', exportPNG:'Export image', exportDone:'Exported', noData:'No data'
   },
   fr:{
@@ -151,7 +153,7 @@ const I18N = {
     hintName:"Les noms contenant <code>operation</code> / <code>power_energy</code> / <code>status</code> sont détectés automatiquement.<br>La détection utilise les en-têtes comme <code>vin</code> et <code>timer</code>, pas seulement le nom du fichier.",
     privacyTitle:'Vos données restent en local', privacyDesc:"Rien n'est envoyé à un serveur et rien ne quitte votre navigateur.",
     downloadTitle:'Pas encore de données ?', downloadDesc:'Connectez-vous à votre compte XPENG pour les télécharger :',
-    localTitle:'Utiliser hors ligne ?', localDesc:"Placez index.html, styles.css et app.js dans un même dossier, puis ouvrez index.html par double-clic. Aucun serveur ni connexion Internet n'est nécessaire.",
+    localTitle:'Utiliser hors ligne ?', localDesc:"Placez index.html, styles.css, app.js, replay3d.html, replay3d.js et three.min.js dans un même dossier, puis ouvrez index.html par double-clic. Aucun serveur ni connexion Internet n’est nécessaire.",
     timeRange:'Période', compressGaps:'Compresser les lacunes',
     overviewHint:"Faites glisser pour sélectionner une période · déplacez les poignées pour ajuster · faites glisser le milieu pour décaler · double-cliquez pour tout afficher ; les longues lacunes sont compressées par défaut",
     tabDash:"Vue d'ensemble", tabDrive:'Conduite', tabEnergy:'Énergie', tabBody:'Carrosserie',
@@ -199,6 +201,7 @@ const I18N = {
     tReplay:'Relecture de trajet', replaySession:'Choisir un trajet', replayPlay:'Lecture', replayPause:'Pause',
     replaySpeed:'Vitesse', replayEmpty:'Aucune session de conduite à relire',
     replayStats:'{d} · {m} de conduite · max {v} km/h', replayTime:'Temps',
+    replayView:'Vue', replay3dLoading:'Chargement de la 3D…', replay3dError:'Échec du chargement 3D. Rechargez la page.',
     exportCSV:'Exporter CSV', exportPNG:'Exporter l\'image', exportDone:'Exporté', noData:'Aucune donnée'
   },
 };
@@ -248,6 +251,7 @@ function setLang(l){
   if(!I18N[l] || l===lang) return;
   lang=l;
   try{ localStorage.setItem('xpeng.lang', l); }catch(e){}
+  if(window.Replay3D) Replay3D.setLang(l);
   applyStaticI18n();
   if(data.rows.length){
     rebuildCharts();
@@ -1109,21 +1113,34 @@ function makeReplayCard(){
     <div class="card-head">
       <div class="card-title">${tr('tReplay')}</div>
       <div class="replay-tools">
-        <select id="replaySel" class="langsel"></select>
-        <button class="btn" id="replayPlay" type="button">▶</button>
-        <select id="replaySpeed" class="langsel">
-          ${[1,2,5,10,20,50].map(v=>`<option value="${v}"${v===replay.speed?' selected':''}>${v}×</option>`).join('')}
-        </select>
-        <a class="btn" href="replay3d.html" target="_blank" rel="noopener" title="3D 回放">3D</a>
+        <div class="view-toggle" role="group" aria-label="${tr('replayView')}">
+          <button class="btn on" id="view2d" type="button" aria-pressed="true">2D</button>
+          <button class="btn" id="view3d" type="button" aria-pressed="false">3D</button>
+        </div>
+        <span class="tools-2d" id="replayTools2d">
+          <select id="replaySel" class="langsel"></select>
+          <button class="btn" id="replayPlay" type="button">▶</button>
+          <select id="replaySpeed" class="langsel">
+            ${[1,2,5,10,20,50].map(v=>`<option value="${v}"${v===replay.speed?' selected':''}>${v}×</option>`).join('')}
+          </select>
+          <span id="replayClock" class="replay-clock"></span>
+        </span>
         <button class="btn" id="replayFull" type="button" title="${tr('replayFull')}" aria-label="${tr('replayFull')}">⛶</button>
-        <span id="replayClock" class="replay-clock"></span>
       </div>
     </div>
-    <div class="cockpit-wrap" id="cockpitWrap"><canvas id="replayCanvas"></canvas></div>
-    <div class="profile-wrap"><canvas id="replayProfile"></canvas></div>
-    <div class="replay-scrub"><input type="range" id="replaySeek" min="0" max="1000" value="0" /></div>
-    <div id="replayStats" class="replay-stats"></div>
+    <div id="replay2d">
+      <div class="cockpit-wrap" id="cockpitWrap"><canvas id="replayCanvas"></canvas></div>
+      <div class="profile-wrap"><canvas id="replayProfile"></canvas></div>
+      <div class="replay-scrub"><input type="range" id="replaySeek" min="0" max="1000" value="0" /></div>
+      <div id="replayStats" class="replay-stats"></div>
+    </div>
+    <div id="r3dHost" hidden></div>
   `;
+  // 视图按钮在卡片构建时就绑定，避免标签页切换瞬间点击失效
+  card.querySelectorAll('#view2d, #view3d').forEach(b=>{
+    b.dataset.bound='1';
+    b.addEventListener('click',()=>setReplayView(b.id==='view3d'?'3d':'2d'));
+  });
   return card;
 }
 
@@ -1138,7 +1155,8 @@ function replaySpan(){
 function setupReplay(){
   const sel=document.getElementById('replaySel');
   if(!sel) return;
-  if(sel.dataset.bound==='1'){ updateReplayUI(); return; }
+  bindReplayView();
+  if(sel.dataset.bound==='1'){ updateReplayUI(); applyReplayView(); return; }
   sel.dataset.bound='1';
   const list=replayList();
   if(replay.span===null && list.length){
@@ -1181,12 +1199,121 @@ function setupReplay(){
     if(!el) return;
     if(document.fullscreenElement) document.exitFullscreen();
     else if(el.requestFullscreen) el.requestFullscreen();
+    setTimeout(()=>{ if(window.Replay3D) Replay3D.resize(); if(state.replayView!=='3d') drawReplay(); }, 80);
   });
   if(!replay.fsBound){
     replay.fsBound=true;
-    document.addEventListener('fullscreenchange',()=>{ if(state.tab==='replay') drawReplay(); });
+    document.addEventListener('fullscreenchange',()=>{
+      if(state.tab!=='replay') return;
+      if(state.replayView==='3d' && window.Replay3D) Replay3D.resize();
+      else drawReplay();
+    });
   }
+  applyReplayView();
+  if(state.replayView!=='3d') drawReplay();
+  updateReplayUI();
+}
+
+
+/* ---- 2D / 3D 视图切换 ---- */
+let r3dLoading=null;
+function bindReplayView(){
+  const v2=document.getElementById('view2d'), v3=document.getElementById('view3d');
+  if(v2 && v2.dataset.bound!=='1'){ v2.dataset.bound='1'; v2.addEventListener('click',()=>setReplayView('2d')); }
+  if(v3 && v3.dataset.bound!=='1'){ v3.dataset.bound='1'; v3.addEventListener('click',()=>setReplayView('3d')); }
+}
+function applyReplayView(){
+  const is3d=state.replayView==='3d';
+  const two=document.getElementById('replay2d');
+  const three=document.getElementById('r3dHost');
+  const tools=document.getElementById('replayTools2d');
+  const b2=document.getElementById('view2d'), b3=document.getElementById('view3d');
+  if(two) two.hidden=is3d;
+  if(three) three.hidden=!is3d;
+  if(tools) tools.style.display=is3d?'none':'contents';
+  if(b2){ b2.classList.toggle('on',!is3d); b2.setAttribute('aria-pressed',String(!is3d)); }
+  if(b3){ b3.classList.toggle('on',is3d); b3.setAttribute('aria-pressed',String(is3d)); }
+}
+function sync3DTo2D(){
+  if(!window.Replay3D || !Replay3D.loaded) return;
+  const span=replaySpan(); if(!span) return;
+  if(Replay3D.sessionStart===span.a) return;
+  let idx=0, best=Infinity;
+  (Replay3D.data.driveSessions||[]).forEach((s,i)=>{ const dd=Math.abs(s.a-span.a); if(dd<best){ best=dd; idx=i; } });
+  Replay3D.selectSession(idx);
+}
+function sync2DToStart(a){
+  const list=replayList();
+  if(!list.length || a===null || a===undefined) return;
+  let idx=replay.idx, best=Infinity;
+  list.forEach((s,i)=>{ const dd=Math.abs(s.a-a); if(dd<best){ best=dd; idx=i; } });
+  const span=list[idx];
+  if(idx===replay.idx && replay.span===span.a) return;
+  pauseReplay();
+  replay.idx=idx; replay.t=span.a; replay.span=span.a;
+  replay.curv=0; replay.roadDist=0; replay.gTrail=[]; replay.lastDraw=0;
+  const sel=document.getElementById('replaySel');
+  if(sel) sel.value=String(idx);
   drawReplay(); updateReplayUI();
+}
+function setReplayView(mode){
+  state.replayView=(mode==='3d')?'3d':'2d';
+  applyReplayView();
+  if(state.replayView==='3d'){
+    pauseReplay();
+    sync3DTo2D();
+    activateReplay3D();
+  } else {
+    if(window.Replay3D){
+      Replay3D.setActive(false);
+      sync2DToStart(Replay3D.sessionStart);
+    }
+    drawReplay();
+    // 布局刚恢复可见时尺寸可能还没算好，下一帧再画一次
+    requestAnimationFrame(()=>{ if(state.replayView!=='3d' && state.tab==='replay') drawReplay(); });
+  }
+}
+function loadScriptOnce(src){
+  return new Promise((res,rej)=>{
+    const el=document.createElement('script');
+    el.src=src;
+    el.onload=()=>res();
+    el.onerror=()=>rej(new Error('Failed to load '+src));
+    document.head.appendChild(el);
+  });
+}
+function ensureReplay3D(){
+  if(window.Replay3D) return Promise.resolve();
+  if(!r3dLoading) r3dLoading=loadScriptOnce('three.min.js').then(()=>loadScriptOnce('replay3d.js'));
+  return r3dLoading;
+}
+function activateReplay3D(){
+  const host=document.getElementById('r3dHost');
+  if(!host) return;
+  if(window.Replay3D && host.querySelector('#r3dStage')){
+    Replay3D.setActive(true);
+    Replay3D.resize();
+    return;
+  }
+  host.innerHTML='<div class="r3d-loading"><div class="spinner"></div><span>'+tr('replay3dLoading')+'</span></div>';
+  ensureReplay3D().then(()=>{
+    if(state.replayView!=='3d' || state.tab!=='replay') return;
+    const h=document.getElementById('r3dHost');
+    if(!h) return;
+    h.innerHTML='';
+    Replay3D.mount(h);
+    Replay3D.setLang(lang);
+    if(!Replay3D.loaded || Replay3D.data.rows!==data.rows){
+      const span=replaySpan();
+      Replay3D.initRows(data.rows, data.gap, data.gearMap, { sessionStart: span?span.a:null });
+    }
+    Replay3D.setActive(true);
+    Replay3D.resize();
+  }).catch(err=>{
+    console.error(err);
+    const h=document.getElementById('r3dHost');
+    if(h) h.innerHTML='<div class="r3d-loading">'+tr('replay3dError')+'</div>';
+  });
 }
 
 let replayLastTs=0;
@@ -3509,8 +3636,8 @@ function renderActivePage(){
   kp.hidden = state.tab!=='dash';
   if(state.tab==='dash') renderKPIs();
   if(state.tab==='insight') renderBatteryCard();
-  if(state.tab==='replay'){ setupReplay(); drawReplay(); }
-  else pauseReplay();
+  if(state.tab==='replay'){ setupReplay(); if(state.replayView==='3d') activateReplay3D(); else drawReplay(); }
+  else { pauseReplay(); if(window.Replay3D) Replay3D.setActive(false); }
   updateDriveNote();
   for(const ch of state.charts.values()){
     if(ch.spec.page===state.tab) renderChart(ch);

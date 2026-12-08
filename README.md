@@ -22,6 +22,7 @@ Open `index.html`, drop in the CSV files exported by your vehicle, and explore. 
 - **Automatic data cleaning**: sentinel values such as `255`, `1023`, `701.25`, `1638.3` and `215` are filtered out; distance is integrated from speed; gaps longer than an adaptive threshold (3 minutes by default, relaxed for sparse data) break the line and are excluded from statistics.
 - **Built for more than one model**: columns are detected from headers, not hard-coded names.
 - **Insights page**: driving-fingerprint radar, g-g diagram, charging curve, consumption by speed, weekday × hour usage heatmap, cell-temperature spread and a battery-health card (estimated usable capacity, charging losses, charging-session table).
+- **3D replay**: switch the Replay tab from **2D** to **3D**. The same trip is rendered in a Three.js scene: road, guardrails, terrain and trees are generated from the recorded trajectory; the sun and moon follow the replay time in your local timezone; weather is stable per date (or chosen manually) and low beams switch on at night. A pelican cyclist leans into corners, turns the handlebar with the steering wheel and pedals with speed. The camera trails the car and swings to the outside of bends — drag to orbit, scroll to zoom. The 3D view follows the dashboard language and ships with a local copy of Three.js, so it works offline.
 - **Replay tab**: a cockpit-style forward view. The road is rebuilt from the recorded trajectory (lateral g-force + speed), so it bends like the real drive, with a synchronized speed gauge, steering wheel, accelerator/brake percentages, g-meter and a speed profile of the whole trip. A traffic light turns amber while braking, red when stopped and green before pulling away. Pick any driving session, play/pause, seek, and choose 1×–50× speed (fullscreen supported).
 - **Export**: download any chart as PNG, or the current range metrics, driving sessions and charging sessions as CSV.
 
@@ -38,9 +39,10 @@ Open `index.html`, drop in the CSV files exported by your vehicle, and explore. 
 
 ### Locally
 
-1. Download `index.html`.
-2. Double-click to open it in a browser.
+1. Download the folder: `index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js` and `three.min.js`.
+2. Double-click `index.html` to open it in a browser.
 3. Drop in the CSV files, or click "Choose CSV files".
+4. Open the Replay tab and use the **2D / 3D** switch to change the view.
 
 You can also host it on any static server or GitHub Pages.
 
@@ -58,7 +60,7 @@ Sign in to your XPENG account and download your driving data: <https://www.xpeng
 
 - All parsing, statistics and drawing happen in the browser. There is no backend and no request uploads data.
 - This repository contains no real vehicle data. Do not commit CSVs containing a VIN to a public repository.
-- The page is plain static files (`index.html`, `styles.css`, `app.js`) with no third-party dependency and no CDN.
+- The page is plain static files (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`). The only third-party code is a local copy of Three.js (`three.min.js`, MIT) used by the 3D replay — there is no CDN and no network request.
 
 ## Development
 
@@ -82,6 +84,7 @@ Ouvrez `index.html`, déposez les fichiers CSV exportés par votre véhicule et 
 - Nettoyage automatique : valeurs sentinelles (`255`, `1023`, `701.25`, `1638.3`, `215`) filtrées, distance intégrée depuis la vitesse, interruptions au-delà d'un seuil adaptatif (3 minutes par défaut) exclues des statistiques.
 - Conçu pour plusieurs modèles : les colonnes sont détectées d'après les en-têtes.
 - Page **Analyses** : empreinte de conduite (radar), diagramme g-g, courbe de charge, consommation selon la vitesse, carte d'utilisation jour × heure, écart de température des cellules et carte de santé batterie (capacité utile estimée, pertes de charge, tableau des sessions).
+- **Relecture 3D** : dans l'onglet Relecture, basculez de **2D** à **3D**. Le même trajet est rendu dans une scène Three.js : route, glissières, terrain et arbres sont générés à partir de la trajectoire enregistrée ; le soleil et la lune suivent l'heure de relecture dans votre fuseau horaire ; la météo est stable pour une date donnée (ou choisie manuellement) et les feux de croisement s'allument la nuit. Un cycliste pélican se penche dans les virages, tourne le guidon avec le volant et pédale selon la vitesse. La caméra suit la voiture et s'écarte vers l'extérieur des courbes — faites glisser pour orbiter, molette pour zoomer. La vue 3D suit la langue du tableau de bord et embarque une copie locale de Three.js, donc elle fonctionne hors ligne.
 - Onglet **Relecture** : vue cockpit vers l'avant. La route est reconstruite à partir de la trajectoire enregistrée (accélération latérale + vitesse), donc elle se courbe comme la conduite réelle, avec compteur de vitesse, volant, pourcentages accélérateur/frein, accéléromètre et profil de vitesse du trajet complet synchronisés. Un feu passe à l'orange au freinage, au rouge à l'arrêt et au vert avant de repartir. Choisissez une session, lecture/pause, déplacement, vitesse 1×–50× (plein écran disponible).
 - **Export** : PNG de chaque graphique, ou CSV des indicateurs, trajets et sessions de charge de la période.
 
@@ -91,11 +94,11 @@ Colonnes de temps : `timer`, `timestamp`, `time`, `collect_time`, `ts`, etc., en
 
 ### Utilisation
 
-Téléchargez `index.html` et ouvrez-le par double-clic, puis déposez les CSV. Pour obtenir vos données, connectez-vous à votre compte XPENG : <https://www.xpeng.com/data-act/my-data>. Hébergement statique possible (GitHub Pages : Settings → Pages → branche `main`, dossier `/ (root)`).
+Téléchargez le dossier (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`, `three.min.js`), ouvrez `index.html` par double-clic, puis déposez les CSV ; l'onglet Relecture propose le commutateur **2D / 3D**. Pour obtenir vos données, connectez-vous à votre compte XPENG : <https://www.xpeng.com/data-act/my-data>. Hébergement statique possible (GitHub Pages : Settings → Pages → branche `main`, dossier `/ (root)`).
 
 ### Confidentialité
 
-Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne contient aucune donnée réelle de véhicule ; ne validez pas de CSV contenant un VIN dans un dépôt public. Les fichiers sont statiques (`index.html`, `styles.css`, `app.js`), sans dépendance externe.
+Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne contient aucune donnée réelle de véhicule ; ne validez pas de CSV contenant un VIN dans un dépôt public. Les fichiers sont statiques (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`) ; le seul code tiers est une copie locale de Three.js (`three.min.js`, MIT) pour la relecture 3D, sans CDN ni requête réseau.
 
 ---
 
@@ -115,6 +118,7 @@ Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne con
 - 自动清洗：过滤 `255`、`1023`、`701.25`、`1638.3`、`215` 等哨兵值；里程由车速积分；超过自适应阈值（默认 3 分钟）的间隔视为断档，不连线、不计入统计。
 - 不绑定车型：按表头识别列名，兼容不同字段命名和单位。
 - **“洞察”页**：驾驶指纹雷达、g-g 图、充电曲线、能耗随车速、星期 × 小时用车热力图、电芯温差和电池健康卡片（估算可用容量、充电损耗、充电会话表）。
+- **3D 回放**：在回放页用 **2D / 3D** 开关切换。同一段行程用 Three.js 场景呈现：道路、护栏、地形和树木都由真实轨迹生成；太阳/月亮按本机时区跟随回放时间；天气按日期稳定生成（也可手动选择），夜间自动开近光灯。鹈鹕骑手会随弯道倾倒、按方向盘角度转车把、随车速蹬车。镜头跟在车后，转弯时向弯外侧偏转——拖动可环绕视角，滚轮缩放。3D 视图跟随看板语言，并内置本地 Three.js，离线可用。
 - **回放标签页**：座舱前视视角。前方道路由真实行车轨迹重建（横向 G 值 + 车速），因此会像实际驾驶一样弯曲、偏移，并有同步的车速表、方向盘、油门/刹车百分比、G 值仪和整段行程的速度曲线。红绿灯会在刹车时变黄、停稳时变红、起步前变绿。可选择任意行驶会话，播放/暂停、拖动进度、1×–50× 倍速，支持全屏。
 - **导出**：单个图表导出 PNG，当前区间的指标、行程和充电会话导出 CSV。
 
@@ -124,8 +128,8 @@ Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne con
 
 ### 使用
 
-下载 `index.html`，双击打开，拖入 CSV。获取数据：登录小鹏账户 <https://www.xpeng.com/data-act/my-data>。也可以部署到任意静态服务器或 GitHub Pages（Settings → Pages → 分支 `main`，目录 `/ (root)`）。
+下载整个文件夹（`index.html`、`styles.css`、`app.js`、`replay3d.html`、`replay3d.js`、`three.min.js`），双击 `index.html` 打开，拖入 CSV；回放页可用 **2D / 3D** 开关切换视角。获取数据：登录小鹏账户 <https://www.xpeng.com/data-act/my-data>。也可以部署到任意静态服务器或 GitHub Pages（Settings → Pages → 分支 `main`，目录 `/ (root)`）。
 
 ### 隐私
 
-所有解析、统计和绘图都在浏览器本地完成，没有后端，也不会上传数据。仓库不包含任何真实车辆数据；请勿把含 VIN 的 CSV 提交到公开仓库。页面由 `index.html`、`styles.css`、`app.js` 三个静态文件组成，无第三方依赖和 CDN。
+所有解析、统计和绘图都在浏览器本地完成，没有后端，也不会上传数据。仓库不包含任何真实车辆数据；请勿把含 VIN 的 CSV 提交到公开仓库。页面由 `index.html`、`styles.css`、`app.js`、`replay3d.html`、`replay3d.js` 等静态文件组成；唯一的第三方代码是 3D 回放用的本地 Three.js（`three.min.js`，MIT），无 CDN、无网络请求。

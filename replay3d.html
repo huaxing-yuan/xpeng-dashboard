@@ -1,109 +1,53 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="theme-color" content="#0b1020" />
-<title>3D 行程回放 · XPENG</title>
+<meta name="description" content="XPENG 3D trip replay · Relecture 3D · 3D 行程回放 — local, private, no upload." />
+<title>3D trip replay · XPENG</title>
 <link rel="stylesheet" href="styles.css" />
-<style>
-  #stage{width:100%;height:min(68vh,680px);min-height:340px;border-radius:12px;overflow:hidden;position:relative;background:#05070d}
-  #stage canvas{display:block;width:100%;height:100%}
-  #hud{position:absolute;left:16px;top:12px;right:16px;display:flex;justify-content:space-between;gap:12px;pointer-events:none;color:#e6eeff;font:600 15px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;text-shadow:0 1px 3px rgba(0,0,0,.8)}
-  #hud .right{text-align:right;opacity:.92}
-  #hud small{font-weight:400;opacity:.7;font-size:12px}
-  #hudBottom{position:absolute;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none;color:#e6eeff;text-shadow:0 1px 3px rgba(0,0,0,.8)}
-  .hb-left{display:flex;align-items:baseline;gap:14px}
-  .hb-speed{font:700 40px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-  .hb-speed small{font:600 12px/1 inherit;opacity:.65;margin-left:5px}
-  .hb-gear{font:700 22px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9fd3ff;border:1px solid rgba(159,211,255,.45);border-radius:8px;padding:5px 9px}
-  .hb-pedals{display:flex;gap:14px}
-  .pedal{display:flex;flex-direction:column;gap:5px;font:600 11px/1 ui-monospace,Menlo,monospace;opacity:.9}
-  .pbar{width:118px;height:7px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden}
-  .pbar i{display:block;height:100%;width:0;background:#5ee08a;border-radius:4px;transition:width .08s linear}
-  .pbar.brake i{background:#ff5a52}
-  .r3d-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .r3d-note{margin-top:10px;font-size:12.5px;color:var(--muted)}
-  .r3d-note code{color:var(--text)}
-  #landing3d{padding:26px}
-</style>
 </head>
 <body>
 <header id="topbar">
   <div class="head-in">
-    <div class="brand"><span class="dot"></span>3D 行程回放 <small>THREE.JS PoC</small></div>
-    <div id="metaLine">等待导入数据…</div>
-    <a class="btn" href="index.html">← 返回看板</a>
+    <div class="brand"><span class="dot"></span><span data-r3d="title">3D trip replay</span> <small data-r3d="subtitle">THREE.JS</small></div>
+    <div id="metaLine"></div>
+    <select id="langSel3" class="langsel" aria-label="Language">
+      <option value="en">English</option>
+      <option value="fr">Français</option>
+      <option value="zh">中文</option>
+    </select>
+    <a class="btn" href="index.html" data-r3d="back">← Back to dashboard</a>
   </div>
 </header>
 
 <input id="fileInput" type="file" accept=".csv,text/csv" multiple hidden />
 
-<div id="landing3d" class="landing">
+<div id="r3dLanding" class="landing">
   <div class="landing-card">
-    <h1>把行车数据拖进来</h1>
-    <p>选择或拖入车辆导出的三个 CSV(驾驶操作、三电能量、车身状态)。数据只在你的浏览器本地解析,不会上传。3D 场景用 Three.js 绘制太阳/月亮位置、天气和车灯。</p>
-    <div class="drop" id="drop">
-      <b>拖拽 CSV 到这里</b>
-      <span>或点击下方按钮选择文件</span>
-      <div style="margin-top:16px"><button class="btn primary" id="pickBtn" type="button">选择 CSV 文件</button></div>
+    <h1 data-r3d="landingTitle"></h1>
+    <p data-r3d="landingDesc"></p>
+    <div class="drop" id="r3dDrop">
+      <b data-r3d="dropTitle"></b>
+      <span data-r3d="dropSub"></span>
+      <div style="margin-top:16px"><button class="btn primary" id="r3dPick" type="button" data-r3d="pick"></button></div>
     </div>
-    <div class="chips" id="fileChips"></div>
-    <div class="hint">需要联网?不需要 - Three.js 已放在本地 <code>three.min.js</code>,双击本页即可离线打开。<br>
-      太阳/月亮位置按本机时区的时间计算;天气默认按日期自动生成,也可手动选择。</div>
+    <div class="hint" data-r3d="hint"></div>
   </div>
 </div>
 
-<div id="app3d" hidden>
+<div id="r3dApp" hidden>
   <div class="wrap">
     <section class="card wide">
       <div class="card-head">
-        <div class="card-title">行程回放 · 3D</div>
-        <div class="replay-tools r3d-tools">
-          <select id="replaySel" class="langsel"></select>
-          <button class="btn" id="replayPlay" type="button">▶</button>
-          <select id="replaySpeed" class="langsel">
-            <option value="1">1×</option>
-            <option value="2">2×</option>
-            <option value="5">5×</option>
-            <option value="10" selected>10×</option>
-            <option value="20">20×</option>
-            <option value="50">50×</option>
-          </select>
-          <select id="weatherSel" class="langsel">
-            <option value="auto" selected>天气:自动</option>
-            <option value="clear">晴</option>
-            <option value="cloudy">多云</option>
-            <option value="fog">雾</option>
-            <option value="rain">雨</option>
-          </select>
-          <span id="replayClock" class="replay-clock"></span>
-        </div>
+        <div class="card-title" data-r3d="title"></div>
       </div>
-      <div id="stage">
-        <div id="hud">
-          <div id="hudLeft"></div>
-          <div class="right" id="hudRight"></div>
-        </div>
-        <div id="hudBottom">
-          <div class="hb-left">
-            <div class="hb-speed"><span id="hudSpeed">0</span><small>km/h</small></div>
-            <div class="hb-gear" id="hudGear">D</div>
-          </div>
-          <div class="hb-pedals">
-            <div class="pedal"><span>加速</span><div class="pbar"><i id="hudAcc"></i></div></div>
-            <div class="pedal"><span>制动</span><div class="pbar brake"><i id="hudBrk"></i></div></div>
-          </div>
-        </div>
-      </div>
-      <div class="replay-scrub"><input type="range" id="replaySeek" min="0" max="1000" value="0" /></div>
-      <div id="replayStats" class="replay-stats"></div>
-      <div class="r3d-note">说明:太阳/月亮按回放时间和本机时区估算。看不到灯光状态,所以夜间自动开近光灯。天气在"自动"模式下按日期稳定生成。拖动画面可旋转视角,滚轮缩放;松手后镜头会慢慢回到车后。</div>
+      <div id="r3dHost"></div>
     </section>
   </div>
 </div>
 
-<div id="loading" class="loading"><div class="spinner"></div></div>
 <div id="toast" class="toast"></div>
 
 <script src="three.min.js"></script>

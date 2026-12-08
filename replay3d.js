@@ -11,9 +11,73 @@
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const lerp=(a,b,f)=>a+(b-a)*f;
 const TAU=Math.PI*2;
-function fmtClock(t){ const d=new Date(t*1000); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0'); }
-function fmtDate(t){ const d=new Date(t*1000); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-function fmtDur(s){ s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60; return h?`${h}小时${m}分`:(m?`${m}分${ss}秒`:`${ss}秒`); }
+const pad2=n=>String(n).padStart(2,'0');
+
+/* ---------------- 多语言 ---------------- */
+const LOCALE3={ zh:'zh-CN', en:'en-US', fr:'fr-FR' };
+const I18N3D={
+  zh:{
+    title:'3D 行程回放', subtitle:'THREE.JS', back:'← 返回看板',
+    landingTitle:'把行车数据拖进来',
+    landingDesc:'选择或拖入车辆导出的三个 CSV（驾驶操作、三电能量、车身状态）。数据只在你的浏览器本地解析，不会上传。3D 场景用 Three.js 绘制太阳/月亮位置、天气和车灯。',
+    dropTitle:'拖拽 CSV 到这里', dropSub:'或点击下方按钮选择文件', pick:'选择 CSV 文件',
+    hint:'不需要联网 —— Three.js 已放在本地 three.min.js，双击本页即可离线打开。太阳/月亮位置按本机时区的时间计算；天气默认按日期自动生成，也可手动选择。',
+    weather:'天气', auto:'自动', clear:'晴', cloudy:'多云', fog:'雾', rain:'雨',
+    jam:'堵车', accel:'加速', brake:'制动', max:'最高',
+    note:'说明：太阳/月亮按回放时间和本机时区估算。看不到灯光状态，所以夜间自动开近光灯。天气在“自动”模式下按日期稳定生成。拖动画面可旋转视角，滚轮缩放；松手后镜头会慢慢回到车后。',
+    stats:'{d} km · {m} · 最高 {v} km/h', session:'{t} · {d} · 最高 {v} km/h',
+    noSession:'当前没有可回放的行驶记录',
+    choose:'请选择 CSV 文件', noData:'没有可识别的数据', noDrive:'没有行驶记录',
+    play:'播放', pause:'暂停', loading:'正在加载 3D…', loadError:'3D 加载失败，请刷新页面重试。'
+  },
+  en:{
+    title:'3D trip replay', subtitle:'THREE.JS', back:'← Back to dashboard',
+    landingTitle:'Drop your driving data here',
+    landingDesc:'Choose or drop the three CSVs exported by your car (driving, energy, vehicle status). Everything is parsed locally in your browser and never uploaded. The 3D scene uses Three.js to place the sun and moon, the weather and the headlights.',
+    dropTitle:'Drop CSV files here', dropSub:'or choose them with the button below', pick:'Choose CSV files',
+    hint:'No internet needed — Three.js is bundled locally as three.min.js, so double-clicking this page works offline. Sun and moon positions follow the replay time in your local timezone; weather is generated from the date by default and can be overridden.',
+    weather:'Weather', auto:'Auto', clear:'Clear', cloudy:'Cloudy', fog:'Fog', rain:'Rain',
+    jam:'Traffic', accel:'Throttle', brake:'Brake', max:'max',
+    note:'Sun and moon follow the replay time in your local timezone. Light status is not in the data, so low beams switch on at night. In Auto mode the weather is stable for a given date. Drag to orbit and scroll to zoom; the camera eases back behind the car when you let go.',
+    stats:'{d} km · {m} · max {v} km/h', session:'{t} · {d} · max {v} km/h',
+    noSession:'No driving session to replay',
+    choose:'Choose CSV files', noData:'No recognizable data', noDrive:'No driving session found',
+    play:'Play', pause:'Pause', loading:'Loading 3D…', loadError:'3D failed to load. Please refresh the page.'
+  },
+  fr:{
+    title:'Relecture 3D', subtitle:'THREE.JS', back:'← Retour au tableau de bord',
+    landingTitle:'Déposez vos données de conduite ici',
+    landingDesc:'Choisissez ou déposez les trois CSV exportés par votre voiture (conduite, énergie, état du véhicule). Tout est analysé localement dans votre navigateur et rien n’est envoyé. La scène 3D utilise Three.js pour placer le soleil, la lune, la météo et les feux.',
+    dropTitle:'Déposez les CSV ici', dropSub:'ou choisissez-les avec le bouton ci-dessous', pick:'Choisir des fichiers CSV',
+    hint:'Aucune connexion requise — Three.js est inclus localement (three.min.js) : un double-clic sur cette page fonctionne hors ligne. La position du soleil et de la lune suit l’heure de relecture dans votre fuseau horaire ; la météo est générée à partir de la date par défaut et peut être forcée.',
+    weather:'Météo', auto:'Auto', clear:'Dégagé', cloudy:'Nuageux', fog:'Brouillard', rain:'Pluie',
+    jam:'Embouteillage', accel:'Accélérateur', brake:'Frein', max:'max',
+    note:'Le soleil et la lune suivent l’heure de relecture dans votre fuseau horaire. L’état des feux n’est pas fourni : les feux de croisement s’allument la nuit. En mode Auto, la météo est stable pour une date donnée. Faites glisser pour orbiter, molette pour zoomer ; la caméra revient derrière la voiture au relâchement.',
+    stats:'{d} km · {m} · max {v} km/h', session:'{t} · {d} · max {v} km/h',
+    noSession:'Aucun trajet à relire',
+    choose:'Choisissez des fichiers CSV', noData:'Aucune donnée reconnue', noDrive:'Aucun trajet trouvé',
+    play:'Lecture', pause:'Pause', loading:'Chargement de la 3D…', loadError:'Échec du chargement 3D. Rechargez la page.'
+  }
+};
+let lang3d='en';
+try{ const savedLang=localStorage.getItem('xpeng.lang'); if(savedLang&&I18N3D[savedLang]) lang3d=savedLang; }catch(e){}
+function t3(key,vars){
+  let s=(I18N3D[lang3d]&&I18N3D[lang3d][key]!==undefined)?I18N3D[lang3d][key]:I18N3D.en[key];
+  if(s===undefined) s=key;
+  if(vars) for(const k in vars) s=s.split('{'+k+'}').join(String(vars[k]));
+  return s;
+}
+function fmtClock(t){ const d=new Date(t*1000); return pad2(d.getHours())+':'+pad2(d.getMinutes())+':'+pad2(d.getSeconds()); }
+function fmtDate(t){ const d=new Date(t*1000); return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate()); }
+function fmtSession(t){ const d=new Date(t*1000); return d.toLocaleDateString(LOCALE3[lang3d],{month:'2-digit',day:'2-digit'})+' '+pad2(d.getHours())+':'+pad2(d.getMinutes()); }
+function fmtDur(sec){
+  if(!isFinite(sec)||sec<0) return '—';
+  const s=Math.round(sec);
+  const m=Math.floor(s/60), h=Math.floor(m/60);
+  if(lang3d==='zh') return h>0?`${h}小时${m%60}分`:(m>0?`${m}分${s%60}秒`:`${s}秒`);
+  if(lang3d==='fr') return h>0?`${h} h ${m%60} min`:(m>0?`${m} min ${s%60} s`:`${s} s`);
+  return h>0?`${h}h ${m%60}m`:(m>0?`${m}m ${s%60}s`:`${s}s`);
+}
 
 /* ---------------- CSV ---------------- */
 function parseCSV(text){
@@ -228,24 +292,7 @@ function buildData(){
       for(const e of others){ if(!data.gearMap.has(e[0])) data.gearMap.set(e[0], e[1].letter||'N'); }
     }
   }
-  // 行驶会话
-  data.driveSessions=[];
-  let segStart=0;
-  for(let i=1;i<=rows.length;i++){
-    if(i===rows.length||rows[i].t-rows[i-1].t>data.gap){
-      let fi=-1, li=-1;
-      for(let k=segStart;k<i;k++){
-        const v=rows[k].speed;
-        if(v!==null&&v!==undefined&&v>=1){ if(fi<0) fi=k; li=k; }
-      }
-      if(fi>=0&&li>fi){
-        let maxSpeed=0;
-        for(let k=fi;k<=li;k++){ const v=rows[k].speed; if(v!==null&&v!==undefined&&v>maxSpeed) maxSpeed=v; }
-        data.driveSessions.push({ a:rows[fi].t, b:rows[li].t, i0:fi, i1:li, maxSpeed });
-      }
-      segStart=i;
-    }
-  }
+  computeSessions();
 }
 function gearName(v){
   if(v===null||v===undefined) return '';
@@ -526,13 +573,12 @@ function speedAtTime(t){
 /* ============================================================
    Three.js 场景
    ============================================================ */
-const stage=document.getElementById('stage');
+let stageEl=null;
 const renderer=new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio||1));
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.05;
-stage.appendChild(renderer.domElement);
 
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(62, 1, 0.5, 1600);
@@ -1268,28 +1314,31 @@ function autoWeather(dateMs){
    ============================================================ */
 const replay={ t:0, playing:false, speed:10, lastTs:0, raf:null };
 let sp=null;
+let sessionIdx=0;
 let weatherMode='auto';
 let jamActive=false;
 let lanePos=0;
+let hostEl=null;
+let active=false;
 
 function replaySpan(){ return sp; }
 function updateHUD(){
-  const left=document.getElementById('hudLeft');
-  const right=document.getElementById('hudRight');
-  if(!sp){ left.innerHTML=''; right.innerHTML=''; return; }
+  const left=document.getElementById('r3dHudLeft');
+  const right=document.getElementById('r3dHudRight');
+  if(!sp){ if(left) left.innerHTML=''; if(right) right.innerHTML=''; return; }
   const smp=sampleAtTime(replay.t);
   const v=smp.v;
   const w=currentWeather(replay.t);
   const sun=sunPos(new Date(replay.t*1000));
   const icon=sun.el>0.02?'☀':(sun.el>-0.08?'🌇':'🌙');
-  const wtxt={clear:'晴',cloudy:'多云',fog:'雾',rain:'雨'}[w];
-  const jamTxt=jamActive?' · 堵车':'';
-  left.innerHTML=`${fmtClock(replay.t)} <small>${fmtDate(replay.t)}</small>`;
-  right.innerHTML=`${icon} ${wtxt}${jamTxt}`;
-  const spEl=document.getElementById('hudSpeed'); if(spEl) spEl.textContent=String(Math.round(v));
-  const gEl=document.getElementById('hudGear'); if(gEl) gEl.textContent=smp.g||'–';
-  const aEl=document.getElementById('hudAcc'); if(aEl) aEl.style.width=clamp(smp.pe,0,100)+'%';
-  const bEl=document.getElementById('hudBrk'); if(bEl) bEl.style.width=clamp(smp.br,0,100)+'%';
+  const wtxt=t3(w);
+  const jamTxt=jamActive?' · '+t3('jam'):'';
+  if(left) left.innerHTML=`${fmtClock(replay.t)} <small>${fmtDate(replay.t)}</small>`;
+  if(right) right.innerHTML=`${icon} ${wtxt}${jamTxt}`;
+  const spEl=document.getElementById('r3dSpeedVal'); if(spEl) spEl.textContent=String(Math.round(v));
+  const gEl=document.getElementById('r3dGear'); if(gEl) gEl.textContent=smp.g||'–';
+  const aEl=document.getElementById('r3dAcc'); if(aEl) aEl.style.width=clamp(smp.pe,0,100)+'%';
+  const bEl=document.getElementById('r3dBrk'); if(bEl) bEl.style.width=clamp(smp.br,0,100)+'%';
 }
 
 function currentWeather(t){
@@ -1463,6 +1512,7 @@ let lastFrameTs=0;
 let envInfo=null;
 function frame(ts){
   requestAnimationFrame(frame);
+  if(!active){ lastFrameTs=ts; return; }
   const dt=lastFrameTs?Math.min(0.1,(ts-lastFrameTs)/1000):0.016;
   lastFrameTs=ts;
   if(replay.playing&&sp){
@@ -1470,7 +1520,7 @@ function frame(ts){
     let rate=replay.speed;
     if(stop){ const dur=Math.max(1,stop.t1-stop.t0); rate=Math.max(replay.speed, dur/10); }
     replay.t+=dt*rate;
-    if(replay.t>=sp.b){ replay.t=sp.b; replay.playing=false; }
+    if(replay.t>=sp.b){ replay.t=sp.b; replay.playing=false; updatePlayBtn(); }
     syncSeek();
     updateHUD();
   }
@@ -1483,7 +1533,8 @@ function frame(ts){
 }
 
 function resize(){
-  const w=stage.clientWidth||640, h=stage.clientHeight||360;
+  if(!stageEl) return;
+  const w=stageEl.clientWidth||640, h=stageEl.clientHeight||360;
   renderer.setSize(w,h,false);
   camera.aspect=w/h;
   camera.updateProjectionMatrix();
@@ -1492,37 +1543,223 @@ window.addEventListener('resize', resize);
 
 function syncSeek(){
   if(!sp) return;
-  const seek=document.getElementById('replaySeek');
+  const seek=document.getElementById('r3dSeek');
   if(seek) seek.value=String(Math.round(clamp((replay.t-sp.a)/Math.max(1,sp.b-sp.a),0,1)*1000));
-  const clock=document.getElementById('replayClock');
+  const clock=document.getElementById('r3dClock');
   if(clock) clock.textContent=`${fmtClock(replay.t)} · ${fmtDur(replay.t-sp.a)} / ${fmtDur(sp.b-sp.a)}`;
 }
 function updateStats(){
-  const el=document.getElementById('replayStats');
+  const el=document.getElementById('r3dStats');
   if(!el||!sp) return;
-  el.innerHTML=`<span>${sp.distKm.toFixed(1)} km · ${fmtDur(sp.movingS)} · 最高 ${Math.round(sp.maxSpeed)} km/h</span>`;
+  el.innerHTML=`<span>${t3('stats',{d:sp.distKm.toFixed(1), m:fmtDur(sp.movingS), v:Math.round(sp.maxSpeed)})}</span>`;
 }
 
-/* ---- 会话切换 ---- */
+/* ---- 会话 ---- */
+function computeSessions(){
+  const rows=data.rows;
+  data.driveSessions=[];
+  let segStart=0;
+  for(let i=1;i<=rows.length;i++){
+    if(i===rows.length||rows[i].t-rows[i-1].t>data.gap){
+      let fi=-1, li=-1;
+      for(let k=segStart;k<i;k++){
+        const v=rows[k].speed;
+        if(v!==null&&v!==undefined&&v>=1){ if(fi<0) fi=k; li=k; }
+      }
+      if(fi>=0&&li>fi){
+        let maxSpeed=0, movingS=0;
+        for(let k=fi;k<=li;k++){
+          const v=rows[k].speed;
+          if(v!==null&&v!==undefined){ if(v>maxSpeed) maxSpeed=v; if(v>=1) movingS++; }
+        }
+        data.driveSessions.push({ a:rows[fi].t, b:rows[li].t, i0:fi, i1:li, maxSpeed, movingS });
+      }
+      segStart=i;
+    }
+  }
+}
+function refreshSessionList(){
+  const sel=document.getElementById('r3dSel');
+  if(!sel) return;
+  sel.innerHTML=data.driveSessions.map((s,i)=>
+    `<option value="${i}"${i===sessionIdx?' selected':''}>${t3('session',{t:fmtSession(s.a),d:fmtDur(s.b-s.a),v:Math.round(s.maxSpeed)})}</option>`
+  ).join('');
+  sel.value=String(sessionIdx);
+}
 function selectSession(idx){
   sp=data.driveSessions[idx];
   if(!sp) return;
+  sessionIdx=idx;
   replayTrace(sp);
   replay.t=sp.a; replay.playing=false;
   buildProps();
-  syncSeek(); updateStats(); updateHUD();
+  refreshSessionList(); syncSeek(); updateStats(); updateHUD(); updatePlayBtn();
 }
 
-/* ---- 导入 ---- */
+/* ---- 播放控件 ---- */
+function updatePlayBtn(){
+  const btn=document.getElementById('r3dPlay');
+  if(!btn) return;
+  btn.textContent=replay.playing?'⏸':'▶';
+  btn.title=replay.playing?t3('pause'):t3('play');
+  btn.setAttribute('aria-label',btn.title);
+}
+function togglePlay(){
+  if(!sp) return;
+  if(replay.playing) replay.playing=false;
+  else { if(replay.t>=sp.b-0.01) replay.t=sp.a; replay.playing=true; }
+  updatePlayBtn();
+}
+function play(){ if(sp&&!replay.playing){ if(replay.t>=sp.b-0.01) replay.t=sp.a; replay.playing=true; updatePlayBtn(); } }
+function pause(){ replay.playing=false; updatePlayBtn(); }
+
+/* ---- 界面模板 ---- */
+function template3(){
+  const speeds=[1,2,5,10,20,50].map(v=>`<option value="${v}"${v===replay.speed?' selected':''}>${v}×</option>`).join('');
+  return `
+  <div class="r3d-tools">
+    <select id="r3dSel" class="langsel"></select>
+    <button class="btn" id="r3dPlay" type="button">▶</button>
+    <select id="r3dSpeed" class="langsel">${speeds}</select>
+    <select id="r3dWeather" class="langsel">
+      <option value="auto" selected></option>
+      <option value="clear"></option>
+      <option value="cloudy"></option>
+      <option value="fog"></option>
+      <option value="rain"></option>
+    </select>
+    <span id="r3dClock" class="replay-clock"></span>
+  </div>
+  <div id="r3dStage">
+    <div id="r3dHud">
+      <div id="r3dHudLeft"></div>
+      <div class="right" id="r3dHudRight"></div>
+    </div>
+    <div id="r3dHudBottom">
+      <div class="hb-left">
+        <div class="hb-speed"><span id="r3dSpeedVal">0</span><small>km/h</small></div>
+        <div class="hb-gear" id="r3dGear">D</div>
+      </div>
+      <div class="hb-pedals">
+        <div class="pedal"><span data-r3d="accel"></span><div class="pbar"><i id="r3dAcc"></i></div></div>
+        <div class="pedal"><span data-r3d="brake"></span><div class="pbar brake"><i id="r3dBrk"></i></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="replay-scrub"><input type="range" id="r3dSeek" min="0" max="1000" value="0" /></div>
+  <div id="r3dStats" class="replay-stats"></div>
+  <div class="r3d-note" data-r3d="note"></div>`;
+}
+
+function applyI18n3(root){
+  root=root||document;
+  root.querySelectorAll('[data-r3d]').forEach(el=>{ el.textContent=t3(el.dataset.r3d); });
+  const autoOpt=root.querySelector('#r3dWeather option[value="auto"]');
+  if(autoOpt) autoOpt.textContent=t3('weather')+': '+t3('auto');
+  for(const v of ['clear','cloudy','fog','rain']){
+    const o=root.querySelector(`#r3dWeather option[value="${v}"]`);
+    if(o) o.textContent=t3(v);
+  }
+  const wsel=root.querySelector('#r3dWeather');
+  if(wsel) wsel.value=weatherMode;
+  if(sp){ refreshSessionList(); updateStats(); updateHUD(); syncSeek(); }
+  updatePlayBtn();
+}
+
+function bindControls(host){
+  const q=s=>host.querySelector(s);
+  const sel=q('#r3dSel');
+  if(sel) sel.addEventListener('change',e=>selectSession(Number(e.target.value)));
+  const speed=q('#r3dSpeed');
+  if(speed) speed.addEventListener('change',e=>{ replay.speed=Number(e.target.value); });
+  const weather=q('#r3dWeather');
+  if(weather) weather.addEventListener('change',e=>{ weatherMode=e.target.value; updateHUD(); });
+  const playBtn=q('#r3dPlay');
+  if(playBtn) playBtn.addEventListener('click',togglePlay);
+  const seek=q('#r3dSeek');
+  if(seek) seek.addEventListener('input',e=>{
+    if(!sp) return;
+    replay.t=sp.a+(Number(e.target.value)/1000)*(sp.b-sp.a);
+    syncSeek(); updateHUD();
+  });
+}
+
+/* ---- 挂载 / 数据入口 ---- */
+function mount(host){
+  if(!host) return;
+  hostEl=host;
+  if(!host.querySelector('#r3dStage')) host.innerHTML=template3();
+  stageEl=host.querySelector('#r3dStage');
+  if(stageEl&&renderer.domElement.parentNode!==stageEl) stageEl.appendChild(renderer.domElement);
+  if(host.dataset.r3dBound!=='1'){
+    host.dataset.r3dBound='1';
+    bindControls(host);
+  }
+  applyI18n3(host);
+  resize();
+}
+
+function startSession(opts){
+  if(!data.driveSessions.length){
+    sp=null; refreshSessionList(); updateStats(); updateHUD(); updatePlayBtn();
+    return false;
+  }
+  let idx=0;
+  const start=opts&&opts.sessionStart;
+  if(start!==undefined&&start!==null){
+    let best=Infinity;
+    data.driveSessions.forEach((s,i)=>{ const dd=Math.abs(s.a-start); if(dd<best){ best=dd; idx=i; } });
+  } else {
+    let best=-1;
+    data.driveSessions.forEach((s,i)=>{ const dur=s.movingS||0; if(dur>best){ best=dur; idx=i; } });
+  }
+  selectSession(idx);
+  return true;
+}
+
+function resetTrace(){
+  TRACE.key=null; TRACE.path=[]; TRACE.stops=[]; TRACE.lcs=[]; TRACE.total=0;
+  sp=null;
+}
+function initRows(rows, gap, gearMap, opts){
+  resetTrace();
+  data.rows=rows||[];
+  data.gap=gap||180;
+  data.gearMap=gearMap||new Map();
+  computeSessions();
+  return startSession(opts);
+}
+
+function initDatasets(list, opts){
+  resetTrace();
+  datasets.length=0;
+  for(const d of list||[]) if(d&&d.rows&&d.rows.length) datasets.push(d);
+  buildData();
+  return startSession(opts);
+}
+
+function setLang(l){
+  if(!I18N3D[l]) return;
+  lang3d=l;
+  applyI18n3(hostEl||document);
+}
+function setActive(on){
+  active=!!on;
+  if(active){ resize(); if(sp){ syncSeek(); updateStats(); updateHUD(); } }
+  else replay.playing=false;
+  updatePlayBtn();
+}
+
+/* ---- 独立页面: 文件导入 ---- */
 function toast(msg){
   const el=document.getElementById('toast');
   if(!el) return;
-  el.textContent=msg; el.classList.add('show');
-  clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('show'),2600);
+  el.textContent=msg; el.classList.add('on');
+  clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('on'),2600);
 }
 function ingest(files){
   const arr=[...files].filter(f=>/\.csv$/i.test(f.name)||/csv|text\/plain/i.test(f.type));
-  if(!arr.length){ toast('请选择 CSV 文件'); return; }
+  if(!arr.length){ toast(t3('choose')); return; }
   let left=arr.length;
   for(const f of arr){
     const rd=new FileReader();
@@ -1544,54 +1781,55 @@ function ingest(files){
   }
 }
 function finishImport(){
-  if(!datasets.length){ toast('没有可识别的数据'); return; }
+  if(!datasets.length){ toast(t3('noData')); return; }
   buildData();
-  if(!data.driveSessions.length){ toast('没有行驶记录'); return; }
-  document.getElementById('landing3d').style.display='none';
-  document.getElementById('app3d').hidden=false;
-  const sel=document.getElementById('replaySel');
-  sel.innerHTML=data.driveSessions.map((s,i)=>
-    `<option value="${i}">${fmtClock(s.a)} · ${fmtDur(s.b-s.a)} · 最高 ${Math.round(s.maxSpeed)} km/h</option>`
-  ).join('');
-  sel.value='0';
-  resize();
-  selectSession(0);
+  if(!data.driveSessions.length){ toast(t3('noDrive')); return; }
+  const landing=document.getElementById('r3dLanding'); if(landing) landing.hidden=true;
+  const app=document.getElementById('r3dApp'); if(app) app.hidden=false;
+  mount(document.getElementById('r3dHost'));
+  setActive(true);
+  startSession(null);
 }
-
-/* ---- 控件 ---- */
-function bind(){
+function bindImport(){
+  const ls=document.getElementById('langSel3');
+  if(ls){
+    ls.value=lang3d;
+    ls.addEventListener('change',e=>{
+      if(!I18N3D[e.target.value]) return;
+      lang3d=e.target.value;
+      try{ localStorage.setItem('xpeng.lang',lang3d); }catch(_){}
+      applyI18n3(document);
+    });
+  }
+  if(!document.getElementById('r3dLanding')) return;   // 集成模式: 数据由看板提供
   const fileInput=document.getElementById('fileInput');
-  document.getElementById('pickBtn').addEventListener('click',()=>fileInput.click());
-  fileInput.addEventListener('change',()=>{ if(fileInput.files.length) ingest(fileInput.files); fileInput.value=''; });
-  const drop=document.getElementById('drop');
-  drop.addEventListener('dragover',e=>{ e.preventDefault(); drop.classList.add('over'); });
-  drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
-  drop.addEventListener('drop',e=>{ e.preventDefault(); drop.classList.remove('over'); if(e.dataTransfer.files.length) ingest(e.dataTransfer.files); });
-  document.getElementById('replaySel').addEventListener('change',e=>selectSession(Number(e.target.value)));
-  document.getElementById('replaySpeed').addEventListener('change',e=>{ replay.speed=Number(e.target.value); });
-  document.getElementById('weatherSel').addEventListener('change',e=>{ weatherMode=e.target.value; });
-  document.getElementById('replayPlay').addEventListener('click',()=>{
-    if(!sp) return;
-    if(replay.playing) replay.playing=false;
-    else { if(replay.t>=sp.b-0.01) replay.t=sp.a; replay.playing=true; }
-    document.getElementById('replayPlay').textContent=replay.playing?'⏸':'▶';
-  });
-  document.getElementById('replaySeek').addEventListener('input',e=>{
-    if(!sp) return;
-    replay.t=sp.a+(Number(e.target.value)/1000)*(sp.b-sp.a);
-    syncSeek(); updateHUD();
-  });
-  // 播放按钮状态随 tick 更新
-  setInterval(()=>{
-    const btn=document.getElementById('replayPlay');
-    if(btn) btn.textContent=replay.playing?'⏸':'▶';
-  }, 200);
+  const pick=document.getElementById('r3dPick');
+  if(pick&&fileInput) pick.addEventListener('click',()=>fileInput.click());
+  if(fileInput) fileInput.addEventListener('change',()=>{ if(fileInput.files.length) ingest(fileInput.files); fileInput.value=''; });
+  const drop=document.getElementById('r3dDrop');
+  if(drop){
+    drop.addEventListener('dragover',e=>{ e.preventDefault(); drop.classList.add('hover'); });
+    drop.addEventListener('dragleave',()=>drop.classList.remove('hover'));
+    drop.addEventListener('drop',e=>{ e.preventDefault(); drop.classList.remove('hover'); if(e.dataTransfer.files.length) ingest(e.dataTransfer.files); });
+  }
 }
 
-/* ---- 启动 ---- */
+/* ---- 对外接口 ---- */
+window.Replay3D={
+  mount, setLang, setActive, resize, applyI18n3,
+  initRows, initDatasets,
+  play, pause, togglePlay, selectSession, refreshSessionList,
+  get data(){ return data; },
+  get replay(){ return replay; },
+  get span(){ return sp; },
+  get sessionStart(){ return sp?sp.a:null; },
+  get sessionIndex(){ return sessionIdx; },
+  get loaded(){ return !!sp; }
+};
 window.__r3d={ data, replay, terrainGeo, terrainMesh, propGroup, riderRoot, riderState, camCtl, camera, get trace(){ return TRACE; }, get span(){ return sp; } };
-bind();
-resize();
+
+bindImport();
+applyI18n3(document);
 requestAnimationFrame(frame);
 
 })();
