@@ -365,6 +365,39 @@ function replayTrace(sp){
     }
     close();
   }
+  // 地面高度: 当道路在同一位置上下重叠(桥梁/立交/盘桥)时, 地面取较低的一条,
+  // 避免高度场把下面那条路埋掉(或让上面的桥看起来悬空)。
+  {
+    const n=path.length;
+    const gnd=new Float32Array(n);
+    for(let i=0;i<n;i++){
+      const pi=path[i];
+      let minY=pi.y;
+      for(let j=i-1;j>=0;j--){
+        const dj=pi.d-path[j].d;
+        if(dj>40) break;
+        if(dj<16) continue;
+        const dx=pi.x-path[j].x, dz=pi.z-path[j].z;
+        if(dx*dx+dz*dz<28*28) minY=Math.min(minY, path[j].y);
+      }
+      for(let j=i+1;j<n;j++){
+        const dj=path[j].d-pi.d;
+        if(dj>40) break;
+        if(dj<16) continue;
+        const dx=pi.x-path[j].x, dz=pi.z-path[j].z;
+        if(dx*dx+dz*dz<28*28) minY=Math.min(minY, path[j].y);
+      }
+      gnd[i]=minY;
+    }
+    TRACE.ground=gnd;
+    // 空间哈希: 地形顶点用它找最近的路段(立交/盘桥处不会认错上下层)
+    const CELL=25, hash=new Map();
+    for(let i=0;i<n;i++){
+      const key=Math.floor(path[i].x/CELL)+','+Math.floor(path[i].z/CELL);
+      let a=hash.get(key); if(!a){ a=[]; hash.set(key,a); } a.push(i);
+    }
+    TRACE.cell=CELL; TRACE.spatial=hash;
+  }
   TRACE.key=sp.a; TRACE.path=path; TRACE.stops=stops; TRACE.lcs=lcs; TRACE.total=d;
   sp.distKm=d/1000;
   sp.movingS=path.reduce((n,e)=>n+(e.v>=1?1:0),0);
@@ -384,13 +417,44 @@ function distAtTime(P,t){
 function pathAt(d){
   const P=TRACE.path;
   if(!P.length) return {x:0,z:0,th:0,y:0,d:0};
-  if(d<=P[0].d){ const e=P[0]; const dd=d-e.d; return {x:e.x+Math.sin(e.th)*dd, z:e.z-Math.cos(e.th)*dd, th:e.th, y:e.y+(e.sl||0)*dd, d}; }
-  if(d>=P[P.length-1].d){ const e=P[P.length-1]; const dd=d-e.d; return {x:e.x+Math.sin(e.th)*dd, z:e.z-Math.cos(e.th)*dd, th:e.th, y:e.y+(e.sl||0)*dd, d}; }
+  if(d<=P[0].d){ const e=P[0]; const dd=d-e.d; return {x:e.x+Math.sin(e.th)*dd, z:e.z-Math.cos(e.th)*dd, th:e.th, y:e.y+(e.sl||0)*dd, k:e.k||0, sl:e.sl||0, d}; }
+  if(d>=P[P.length-1].d){ const e=P[P.length-1]; const dd=d-e.d; return {x:e.x+Math.sin(e.th)*dd, z:e.z-Math.cos(e.th)*dd, th:e.th, y:e.y+(e.sl||0)*dd, k:e.k||0, sl:e.sl||0, d}; }
   let lo=0, hi=P.length-1;
   while(lo<hi){ const m=(lo+hi)>>1; if(P[m].d<d) lo=m+1; else hi=m; }
   const b=P[lo], a=P[lo-1]||b;
   const f=b.d===a.d?1:clamp((d-a.d)/(b.d-a.d),0,1);
-  return { x:lerp(a.x,b.x,f), z:lerp(a.z,b.z,f), th:lerp(a.th,b.th,f), y:lerp(a.y,b.y,f), d };
+  return { x:lerp(a.x,b.x,f), z:lerp(a.z,b.z,f), th:lerp(a.th,b.th,f), y:lerp(a.y,b.y,f), k:lerp(a.k,b.k,f), sl:lerp(a.sl,b.sl,f), d };
+}
+function groundYAt(d){
+  const P=TRACE.path, G=TRACE.ground;
+  const y=pathAt(d).y;
+  if(!P.length||!G) return y;
+  if(d<=P[0].d) return Math.min(y, G[0]+(P[0].sl||0)*(d-P[0].d));
+  if(d>=P[P.length-1].d) return Math.min(y, G[P.length-1]+(P[P.length-1].sl||0)*(d-P[P.length-1].d));
+  let lo=0, hi=P.length-1;
+  while(lo<hi){ const m=(lo+hi)>>1; if(P[m].d<d) lo=m+1; else hi=m; }
+  const b=P[lo], a=P[lo-1]||b;
+  const f=b.d===a.d?1:clamp((d-a.d)/(b.d-a.d),0,1);
+  return Math.min(y, G[lo-1]+(G[lo]-G[lo-1])*f);
+}
+function nearestPathIndex(wx, wz){
+  const H=TRACE.spatial, P=TRACE.path;
+  if(!H||!P.length) return -1;
+  const CELL=TRACE.cell;
+  const cx=Math.floor(wx/CELL), cz=Math.floor(wz/CELL);
+  let best=-1, bd=Infinity;
+  for(let ix=cx-1; ix<=cx+1; ix++){
+    for(let iz=cz-1; iz<=cz+1; iz++){
+      const a=H.get(ix+','+iz);
+      if(!a) continue;
+      for(let k=0;k<a.length;k++){
+        const j=a[k], p=P[j];
+        const dx=p.x-wx, dz=p.z-wz, dd=dx*dx+dz*dz;
+        if(dd<bd){ bd=dd; best=j; }
+      }
+    }
+  }
+  return best;
 }
 function gradeAt(d){
   const P=TRACE.path;
@@ -469,7 +533,7 @@ const skyMesh=new THREE.Mesh(
       varying vec3 vDir;
       void main(){
         vec3 d=normalize(vDir);
-        float h=clamp(d.y*1.4+0.06,0.0,1.0);
+        float h=clamp(d.y*1.4,0.0,1.0);
         vec3 col=mix(horizon, top, pow(h,0.7));
         float sd=max(dot(d, normalize(sunDir)),0.0);
         col+=sunColor*(pow(sd,600.0)*2.0+pow(sd,12.0)*0.18);
@@ -520,9 +584,9 @@ const hills=new THREE.Group();
   for(let i=0;i<16;i++){
     const a=i/16*TAU+Math.random()*0.2;
     const rr=330+Math.random()*160;
-    const h=30+Math.random()*70;
+    const h=90+Math.random()*90;
     const cone=new THREE.Mesh(new THREE.ConeGeometry(90+Math.random()*120, h, 6), mat);
-    cone.position.set(Math.cos(a)*rr, h/2-2, Math.sin(a)*rr);
+    cone.position.set(Math.cos(a)*rr, h/2-4, Math.sin(a)*rr);
     cone.rotation.y=Math.random()*TAU;
     hills.add(cone);
   }
@@ -556,7 +620,7 @@ function updateStrip(st, dNow, laneShift){
   const o=st.opt;
   const pos=st.geo.attributes.position.array, uv=st.geo.attributes.uv.array;
   for(let i=0;i<MAXS;i++){
-    const zz=1.0+i*1.1;
+    const zz=-7.0+i*1.1;
     const q=pathAt(dNow+zz);
     const nx=Math.cos(q.th), nz=Math.sin(q.th);
     const cx0=q.x-laneShift*nx, cz0=q.z-laneShift*nz;
@@ -564,9 +628,14 @@ function updateStrip(st, dNow, laneShift){
     const hw=typeof o.width==='function'?o.width(zz):(o.width||0);
     const y=q.y+(o.yOff||0);
     if(o.vertical){
-      const hh=o.height||0.8;
-      pos[i*6+0]=cx0+nx*off; pos[i*6+1]=y;   pos[i*6+2]=cz0+nz*off;
-      pos[i*6+3]=cx0+nx*off; pos[i*6+4]=y+hh; pos[i*6+5]=cz0+nz*off;
+      let y0=y, hh=o.height||0.8;
+      if(o.toGround){
+        // 梁体高度随桥面离地高度变化: 低桥时一直落到地面, 高桥时留出桥墩的空间
+        hh=clamp(q.y-groundYAt(dNow+zz)+0.5, 1.0, 6.0);
+        y0=q.y-hh;
+      }
+      pos[i*6+0]=cx0+nx*off; pos[i*6+1]=y0;   pos[i*6+2]=cz0+nz*off;
+      pos[i*6+3]=cx0+nx*off; pos[i*6+4]=y0+hh; pos[i*6+5]=cz0+nz*off;
     } else {
       pos[i*6+0]=cx0+nx*(off-hw); pos[i*6+1]=y; pos[i*6+2]=cz0+nz*(off-hw);
       pos[i*6+3]=cx0+nx*(off+hw); pos[i*6+4]=y; pos[i*6+5]=cz0+nz*(off+hw);
@@ -623,6 +692,22 @@ function makeRailTexture(){
   tex.encoding=THREE.sRGBEncoding;
   return tex;
 }
+function makeConcreteTexture(){
+  const c=document.createElement('canvas'); c.width=64; c.height=64;
+  const g=c.getContext('2d');
+  g.fillStyle='#8b8f96'; g.fillRect(0,0,64,64);
+  for(let i=0;i<900;i++){
+    const v=120+Math.random()*46;
+    g.fillStyle=`rgba(${v},${v},${v+4},${0.14+Math.random()*0.22})`;
+    g.fillRect(Math.random()*64,Math.random()*64,1+Math.random()*2,1+Math.random()*2);
+  }
+  g.fillStyle='rgba(44,48,54,.4)'; g.fillRect(0,0,64,2);
+  g.fillStyle='rgba(255,255,255,.10)'; g.fillRect(0,2,64,1);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=THREE.ClampToEdgeWrapping; tex.wrapT=THREE.RepeatWrapping;
+  tex.encoding=THREE.sRGBEncoding;
+  return tex;
+}
 // 高度场地形: 跟随相机的网格, 每个顶点高度取自路面高程
 const TER_SIZE=1800, TER_SEG=90;
 const terrainGeo=new THREE.PlaneGeometry(TER_SIZE,TER_SIZE,TER_SEG,TER_SEG);
@@ -634,14 +719,20 @@ scene.add(terrainMesh);
 function updateTerrain(dNow, car){
   const arr=terrainGeo.attributes.position.array;
   for(let i=0;i<arr.length;i+=3){
-    const wx=arr[i], wz=arr[i+2];
-    let d=dNow;
-    for(let it=0; it<2; it++){
-      const q=pathAt(d);
-      const fx=Math.sin(q.th), fz=-Math.cos(q.th);
-      d=clamp(d + (wx-q.x)*fx + (wz-q.z)*fz, 0, TRACE.total+300);
+    const wx=car.x+arr[i], wz=car.z+arr[i+2];
+    const j=nearestPathIndex(wx,wz);
+    let d;
+    if(j>=0){
+      d=TRACE.path[j].d;
+    } else {
+      d=dNow;
+      for(let it=0; it<2; it++){
+        const q=pathAt(d);
+        const fx=Math.sin(q.th), fz=-Math.cos(q.th);
+        d=clamp(d + (wx-q.x)*fx + (wz-q.z)*fz, 0, TRACE.total+300);
+      }
     }
-    arr[i+1]=pathAt(d).y-0.45;
+    arr[i+1]=groundYAt(d)-0.45;
   }
   terrainGeo.attributes.position.needsUpdate=true;
   terrainMesh.position.set(car.x, 0, car.z);
@@ -653,9 +744,13 @@ const centerStrip=createStrip({ offset:0, width:0.07, color:0xe8eef6, map:makeDa
 const railTex=makeRailTexture();
 const railLStrip=createStrip({ offset:-4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
 const railRStrip=createStrip({ offset: 4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
+// 桥面侧壁(梁体): 路面高于地面时看起来是有厚度的桥, 而不是悬空的薄片
+const concTex=makeConcreteTexture();
+const deckLStrip=createStrip({ offset:-4.3, vertical:true, toGround:true, map:concTex, order:1, vScale:4 });
+const deckRStrip=createStrip({ offset: 4.3, vertical:true, toGround:true, map:concTex, order:1, vScale:4 });
 const roadMat=roadStrip.mat;
-const STRIPS=[roadStrip, edgeLStrip, edgeRStrip, centerStrip, railLStrip, railRStrip];
-const lineMats=[edgeLStrip.mat, edgeRStrip.mat, centerStrip.mat, railLStrip.mat, railRStrip.mat];
+const STRIPS=[roadStrip, edgeLStrip, edgeRStrip, centerStrip, railLStrip, railRStrip, deckLStrip, deckRStrip];
+const lineMats=[edgeLStrip.mat, edgeRStrip.mat, centerStrip.mat, railLStrip.mat, railRStrip.mat, deckLStrip.mat, deckRStrip.mat];
 
 /* ---- 前灯光斑(夜间) ---- */
 const POOLS=60;
@@ -713,12 +808,21 @@ function disposeProps(){
   for(const m of propMeshes){ propGroup.remove(m); if(m.geometry) m.geometry.dispose(); if(m.material) m.material.dispose(); }
   propMeshes=[];
 }
+function nearOtherRoad(x,z,d,rad){
+  const P=TRACE.path;
+  for(let i=0;i<P.length;i++){
+    if(Math.abs(P[i].d-d)<14) continue;
+    const dx=P[i].x-x, dz=P[i].z-z;
+    if(dx*dx+dz*dz<rad*rad) return true;
+  }
+  return false;
+}
 function buildProps(){
   disposeProps();
   const P=TRACE.path;
   if(!P.length) return;
   const total=TRACE.total;
-  const trees=[], lamps=[];
+  const trees=[], lamps=[], piers=[];
   const rnd=(()=>{ let s=12345; return ()=>{ s=(s*1103515245+12345)&0x7fffffff; return s/0x7fffffff; }; })();
   for(let d=10; d<total-10; d+=12.5){
     for(const side of [-1,1]){
@@ -727,11 +831,22 @@ function buildProps(){
       const q=pathAt(d);
       const x=q.x+Math.cos(q.th)*off;
       const z=q.z+Math.sin(q.th)*off;
-      const y=q.y;
+      // 树/灯立在地面上(桥下就是桥下的地面), 不跟着桥面升高;
+      // 用和地形同一个最近路段函数, 保证和地形高度完全一致
+      const j=nearestPathIndex(x,z);
+      const y=groundYAt(j>=0?TRACE.path[j].d:d)-0.1;
+      if(q.y-y>1.2) continue;   // 落在桥下/立交夹缝里的位置不放树
+      if(nearOtherRoad(x,z,d,11)) continue;
       const slot=Math.round(d/12.5);
       if((slot%8===3||slot%8===6)&&rnd()<0.8) lamps.push({x,y,z,rot:q.th+(side<0?0:Math.PI)});
       else trees.push({x,y,z,s:0.7+rnd()*0.8,rot:rnd()*TAU});
     }
+  }
+  // 高架段桥墩: 桥面离地较高时, 每 22 m 一根, 从地面撑到梁底
+  for(let d=18; d<total-18; d+=22){
+    const q=pathAt(d), gy=groundYAt(d);
+    const h=q.y-gy;
+    if(h>6.5 && !nearOtherRoad(q.x,q.z,d,5.5)) piers.push({x:q.x,z:q.z,y:gy,h:h-6.0,rot:-q.th});
   }
   const mk=(geo,mat,list,place)=>{
     if(!list.length) return;
@@ -755,6 +870,19 @@ function buildProps(){
   const lampMat=new THREE.MeshBasicMaterial({ color:0xffd9a0 });
   mk(poleGeo,poleMat,lamps,(it,m)=>{ m.compose(new THREE.Vector3(it.x,it.y,it.z), q.setFromAxisAngle(up,it.rot), new THREE.Vector3(1,1,1)); });
   mk(headGeo,lampMat,lamps,(it,m)=>{ m.compose(new THREE.Vector3(it.x,it.y,it.z), q.setFromAxisAngle(up,it.rot), new THREE.Vector3(1,1,1)); });
+  if(piers.length){
+    const pierGeo=new THREE.BoxGeometry(1,1,1); pierGeo.translate(0,0.5,0);
+    const pierMat=new THREE.MeshStandardMaterial({ color:0x8d9096, roughness:0.95 });
+    const im=new THREE.InstancedMesh(pierGeo,pierMat,piers.length);
+    const m=new THREE.Matrix4(), qt=new THREE.Quaternion(), up2=new THREE.Vector3(0,1,0);
+    piers.forEach((it,i)=>{
+      qt.setFromAxisAngle(up2,it.rot);
+      m.compose(new THREE.Vector3(it.x,it.y,it.z), qt, new THREE.Vector3(2.6,it.h,1.4));
+      im.setMatrixAt(i,m);
+    });
+    im.instanceMatrix.needsUpdate=true; im.frustumCulled=false;
+    propGroup.add(im); propMeshes.push(im);
+  }
 }
 
 /* ---- 堵车车流 ---- */
@@ -777,6 +905,230 @@ const jamCars=[];
   }
 }
 const JAM_Z=[9,15,23,33,46];
+
+/* ---- 鹈鹕骑手 (ego bike) ---- */
+const RM={
+  frame:new THREE.MeshStandardMaterial({ color:0x0f7d74, roughness:0.35, metalness:0.55 }),
+  metal:new THREE.MeshStandardMaterial({ color:0xb9c4cc, roughness:0.28, metalness:0.85 }),
+  tire:new THREE.MeshStandardMaterial({ color:0x0b0c0e, roughness:0.95 }),
+  saddle:new THREE.MeshStandardMaterial({ color:0x14181e, roughness:0.85 }),
+  feather:new THREE.MeshStandardMaterial({ color:0xf4f6f2, roughness:0.82 }),
+  feather2:new THREE.MeshStandardMaterial({ color:0xdfe4dc, roughness:0.9 }),
+  tip:new THREE.MeshStandardMaterial({ color:0x2a2f36, roughness:0.8 }),
+  beak:new THREE.MeshStandardMaterial({ color:0xf4a63c, roughness:0.55 }),
+  pouch:new THREE.MeshStandardMaterial({ color:0xef935f, roughness:0.65 }),
+  leg:new THREE.MeshStandardMaterial({ color:0xef8a3c, roughness:0.7 }),
+  eye:new THREE.MeshStandardMaterial({ color:0x0d0d0f, roughness:0.25 }),
+  grip:new THREE.MeshStandardMaterial({ color:0x1a1a1e, roughness:0.9 })
+};
+const R_UNIT_SPHERE=new THREE.SphereGeometry(1,18,12);
+function rBlob(rx,ry,rz,mat,x,y,z){
+  const m=new THREE.Mesh(R_UNIT_SPHERE,mat);
+  m.scale.set(rx,ry,rz); m.position.set(x,y,z);
+  return m;
+}
+function rTube(a,b,r,mat,seg){
+  const dir=b.clone().sub(a), len=dir.length()||1e-4;
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,seg||8,1,false),mat);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());
+  return m;
+}
+function rWheel(){
+  const g=new THREE.Group();
+  const tire=new THREE.Mesh(new THREE.TorusGeometry(0.33,0.03,10,26),RM.tire); tire.rotation.y=Math.PI/2; g.add(tire);
+  const rim=new THREE.Mesh(new THREE.TorusGeometry(0.295,0.012,6,24),RM.metal); rim.rotation.y=Math.PI/2; g.add(rim);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.10,10),RM.metal); hub.rotation.z=Math.PI/2; g.add(hub);
+  for(let i=0;i<10;i++){
+    const a=i/10*TAU;
+    g.add(rTube(new THREE.Vector3(0,0,0), new THREE.Vector3(0,Math.cos(a)*0.295,Math.sin(a)*0.295),0.004,RM.metal,4));
+  }
+  return g;
+}
+function makeBone(r0,r1,mat){
+  const g=new THREE.CylinderGeometry(r0,r1,1,8,1,false); g.translate(0,0.5,0);
+  const m=new THREE.Mesh(g,mat); m.frustumCulled=false; return m;
+}
+function placeBone(m,a,b){
+  const dir=b.clone().sub(a), len=dir.length()||1e-4;
+  m.position.copy(a);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());
+  m.scale.set(1,len,1);
+}
+function solveLeg(hip,foot,L1,L2){
+  const dy=foot.y-hip.y, dz=foot.z-hip.z;
+  const D=Math.min(Math.hypot(dy,dz), L1+L2-1e-4);
+  const base=Math.atan2(dy,dz);
+  const ca=Math.acos(clamp((L1*L1+D*D-L2*L2)/(2*L1*D),-1,1));
+  const ang=base-ca;   // 膝盖向前(-z)弯
+  return new THREE.Vector3(hip.x, hip.y+Math.sin(ang)*L1, hip.z+Math.cos(ang)*L1);
+}
+
+const riderRoot=new THREE.Group();
+scene.add(riderRoot);
+const riderLean=new THREE.Group();
+riderRoot.add(riderLean);
+
+// 影子
+function makeShadowTexture(){
+  const c=document.createElement('canvas'); c.width=c.height=128;
+  const g=c.getContext('2d');
+  const grd=g.createRadialGradient(64,64,6,64,64,62);
+  grd.addColorStop(0,'rgba(0,0,0,.55)'); grd.addColorStop(0.55,'rgba(0,0,0,.30)'); grd.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=grd; g.fillRect(0,0,128,128);
+  return new THREE.CanvasTexture(c);
+}
+{
+  const sh=new THREE.Mesh(new THREE.PlaneGeometry(1.7,2.7),
+    new THREE.MeshBasicMaterial({ map:makeShadowTexture(), transparent:true, depthWrite:false, opacity:0.85 }));
+  sh.rotation.x=-Math.PI/2; sh.position.set(0,0.02,0.1);
+  riderRoot.add(sh);
+}
+
+// 自行车几何
+const BB=new THREE.Vector3(0,0.30,0.10);
+const SEAT=new THREE.Vector3(0,0.64,0.30);
+const HEADB=new THREE.Vector3(0,0.42,-0.34);
+const HEADT=new THREE.Vector3(0,0.64,-0.30);
+const RHUB=new THREE.Vector3(0,0.33,0.52);
+const FHUB=new THREE.Vector3(0,0.33,-0.52);
+const bikeFrame=new THREE.Group(); riderLean.add(bikeFrame);
+bikeFrame.add(rTube(BB,SEAT,0.026,RM.frame));
+bikeFrame.add(rTube(BB,HEADB,0.030,RM.frame));
+bikeFrame.add(rTube(SEAT,HEADT,0.024,RM.frame));
+bikeFrame.add(rTube(HEADB,HEADT,0.034,RM.frame));
+for(const sx of [-0.05,0.05]){
+  bikeFrame.add(rTube(new THREE.Vector3(sx,BB.y,BB.z), new THREE.Vector3(sx,RHUB.y,RHUB.z),0.014,RM.frame,6));
+  bikeFrame.add(rTube(new THREE.Vector3(sx,SEAT.y,SEAT.z), new THREE.Vector3(sx,RHUB.y,RHUB.z),0.014,RM.frame,6));
+}
+bikeFrame.add(rTube(SEAT,new THREE.Vector3(0,0.74,0.32),0.016,RM.metal,6));
+bikeFrame.add(rBlob(0.075,0.03,0.16,RM.saddle,0,0.76,0.30));
+const wheelR=rWheel(); wheelR.name='wheelR'; wheelR.position.copy(RHUB); bikeFrame.add(wheelR);
+
+// 前叉/车把(转向)
+const fork=new THREE.Group(); fork.name='fork'; fork.position.copy(HEADT); bikeFrame.add(fork);
+const wheelF=rWheel(); wheelF.name='wheelF'; wheelF.position.set(0,FHUB.y-HEADT.y,FHUB.z-HEADT.z); fork.add(wheelF);
+for(const sx of [-0.05,0.05]) fork.add(rTube(new THREE.Vector3(sx,-0.02,0.0), new THREE.Vector3(sx,FHUB.y-HEADT.y,FHUB.z-HEADT.z),0.014,RM.frame,6));
+fork.add(rTube(new THREE.Vector3(0,0.0,0.0),new THREE.Vector3(0,0.12,0.02),0.018,RM.metal,6));
+fork.add(rTube(new THREE.Vector3(-0.22,0.12,0.02),new THREE.Vector3(0.22,0.12,0.02),0.014,RM.metal,8));
+for(const sx of [-1,1]) fork.add(rTube(new THREE.Vector3(sx*0.16,0.12,0.02),new THREE.Vector3(sx*0.23,0.12,0.02),0.020,RM.grip,6));
+fork.add(rBlob(0.025,0.02,0.025,RM.metal,0.11,0.15,0.01));
+{
+  const basketMat=new THREE.MeshStandardMaterial({ color:0x8a5a2b, roughness:0.9 });
+  const basket=new THREE.Mesh(new THREE.BoxGeometry(0.30,0.16,0.20), basketMat);
+  basket.position.set(0,0.10,-0.30); fork.add(basket);
+  const fish=new THREE.Mesh(new THREE.ConeGeometry(0.045,0.22,6), RM.beak);
+  fish.position.set(0.07,0.24,-0.30); fish.rotation.z=0.35; fish.rotation.x=-0.2; fork.add(fish);
+}
+bikeFrame.add(rBlob(0.03,0.02,0.015,new THREE.MeshBasicMaterial({color:0xff3020}),0,0.62,0.42));
+
+// 曲柄/牙盘
+const crank=new THREE.Group(); crank.name='crank'; crank.position.copy(BB); riderLean.add(crank);
+{
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.085,0.012,6,20),RM.metal); ring.rotation.y=Math.PI/2; ring.position.x=0.055; crank.add(ring);
+  for(const sx of [0.06,-0.06]){
+    const dir=sx>0?1:-1;
+    crank.add(rTube(new THREE.Vector3(sx,0,0), new THREE.Vector3(sx,0.17*dir,0),0.012,RM.metal,6));
+  }
+}
+const pedals=[];
+for(let i=0;i<2;i++){
+  const ped=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.022,0.075),RM.grip);
+  riderLean.add(ped); pedals.push(ped);
+}
+
+// 鹈鹕 + 腿
+const pelican=new THREE.Group(); riderLean.add(pelican);
+pelican.add(rBlob(0.24,0.22,0.34,RM.feather,0,0.94,0.24));
+pelican.add(rBlob(0.20,0.18,0.20,RM.feather2,0,0.90,0.02));
+for(let i=-1;i<=1;i++){
+  const tail=new THREE.Mesh(new THREE.ConeGeometry(0.05,0.24,5),RM.feather2);
+  tail.position.set(i*0.06,0.99,0.55);
+  tail.rotation.x=Math.PI/2-0.25;
+  tail.rotation.z=i*0.15;
+  pelican.add(tail);
+}
+const neck=new THREE.Group(); neck.position.set(0,1.02,0.04); pelican.add(neck);
+neck.add(rBlob(0.11,0.13,0.11,RM.feather,0,0.04,0));
+neck.add(rBlob(0.095,0.11,0.095,RM.feather,0,0.14,-0.06));
+neck.add(rBlob(0.085,0.095,0.085,RM.feather,0,0.22,-0.11));
+const headG=new THREE.Group(); headG.name='head'; headG.position.set(0,0.30,-0.16); neck.add(headG);
+headG.add(rBlob(0.105,0.095,0.11,RM.feather,0,0,0));
+for(const sx of [-1,1]) headG.add(rBlob(0.018,0.02,0.018,RM.eye,sx*0.06,0.03,-0.02));
+headG.add(rBlob(0.12,0.075,0.13,RM.frame,0,0.075,0.005));
+headG.add(rBlob(0.125,0.018,0.135,RM.tip,0,0.045,0.005));
+headG.add(rBlob(0.09,0.02,0.07,RM.frame,0,0.06,-0.10));
+{
+  const beak=new THREE.Mesh(new THREE.ConeGeometry(0.055,0.40,6),RM.beak);
+  beak.rotation.x=-Math.PI/2-0.12;
+  beak.position.set(0,-0.01,-0.24);
+  headG.add(beak);
+  headG.add(rBlob(0.06,0.055,0.17,RM.pouch,0,-0.07,-0.20));
+}
+for(const sx of [-1,1]){
+  const shoulder=new THREE.Vector3(sx*0.20,1.00,0.10);
+  const elbow=new THREE.Vector3(sx*0.30,0.90,-0.06);
+  const gripP=new THREE.Vector3(sx*0.21,0.77,-0.24);
+  pelican.add(rTube(shoulder,elbow,0.045,RM.feather,8));
+  pelican.add(rTube(elbow,gripP,0.035,RM.feather,8));
+  pelican.add(rBlob(0.045,0.035,0.05,RM.tip,gripP.x,gripP.y,gripP.z));
+  pelican.add(rBlob(0.05,0.10,0.16,RM.feather2,sx*0.26,0.90,-0.02));
+}
+const legs=[];
+for(const sx of [1,-1]){
+  const thigh=makeBone(0.034,0.026,RM.leg);
+  const shin=makeBone(0.024,0.018,RM.leg);
+  const knee=rBlob(0.035,0.035,0.035,RM.leg,0,0,0);
+  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.085,0.020,0.12),RM.leg);
+  thigh.name='thigh'+(sx>0?'R':'L'); shin.name='shin'+(sx>0?'R':'L'); foot.name='foot'+(sx>0?'R':'L');
+  riderLean.add(thigh,shin,knee,foot);
+  legs.push({ thigh, shin, knee, foot });
+}
+
+const riderState={ lean:0, pitch:0, wheel:0, crank:0, v:0, accel:0 };
+function updateRider(dt, car, k, v, animV){
+  riderRoot.position.set(car.x, car.y, car.z);
+  riderRoot.rotation.y=-car.th;
+  // 侧倾: 向心加速度 a = v^2 * k, 像真车一样压弯
+  const aLat=v*v*k;
+  const targetLean=clamp(Math.atan2(aLat,9.81),-0.52,0.52);
+  riderState.lean+=(targetLean-riderState.lean)*Math.min(1,dt*4.0);
+  // 俯仰: 加减速时抬头/点头
+  const dv=(v-riderState.v)/Math.max(dt,1e-3);
+  riderState.v=v;
+  riderState.accel+=(dv-riderState.accel)*Math.min(1,dt*3.0);
+  const targetPitch=clamp(riderState.accel*0.012,-0.07,0.07);
+  riderState.pitch+=(targetPitch-riderState.pitch)*Math.min(1,dt*4.0);
+  riderLean.rotation.set(riderState.pitch,0,-riderState.lean);
+  // 车轮
+  riderState.wheel-=animV*dt/0.33;
+  wheelR.rotation.x=riderState.wheel;
+  wheelF.rotation.x=riderState.wheel;
+  // 蹬车: 踏频随速度
+  if(animV>0.3) riderState.crank-=clamp(animV*0.32,0.5,9.0)*dt;
+  crank.rotation.x=riderState.crank;
+  const phi=riderState.crank;
+  for(let i=0;i<2;i++){
+    const s=i===0?1:-1;
+    const a=phi+(s>0?0:Math.PI);
+    const py=BB.y+0.17*Math.cos(a), pz=BB.z+0.17*Math.sin(a);
+    pedals[i].position.set(s*0.12,py,pz);
+    const hip=new THREE.Vector3(s*0.12,0.82,0.22);
+    const foot=new THREE.Vector3(s*0.12,py+0.02,pz);
+    const knee=solveLeg(hip,foot,0.36,0.36);
+    const leg=legs[i];
+    placeBone(leg.thigh,hip,knee);
+    placeBone(leg.shin,knee,foot);
+    leg.knee.position.copy(knee);
+    leg.foot.position.set(s*0.12,py,pz);
+  }
+  // 车把/前轮: 方向盘 540° 对应转弯半径 10.8 m, 前轮角 = atan(轴距 / R)
+  const delta=clamp(Math.atan(3.0*k),-0.32,0.32);
+  fork.rotation.y=-delta;
+  headG.rotation.y=-delta*0.6;
+  // 踩踏时身体轻微起伏
+  pelican.position.y=0.006*Math.sin(phi*2);
+}
 
 /* ---- 雨 ---- */
 const RAIN_N=900;
@@ -940,9 +1292,12 @@ function updateScene(t, env){
   const car=pathAt(dNow);
   const speed=speedAtTime(t);
   const grade=gradeAt(dNow);
-  camera.position.set(car.x, car.y+1.25, car.z);
-  camera.rotation.y=-car.th;
-  camera.rotation.x=clamp(Math.atan(grade),-0.15,0.15);
+  // 追踪相机: 退到骑手身后, 画面里能看到鹈鹕骑自行车
+  const camQ=pathAt(dNow-5.5);
+  camera.position.set(camQ.x, camQ.y+2.05, camQ.z);
+  camera.rotation.y=-camQ.th;
+  camera.rotation.x=clamp(Math.atan(grade),-0.15,0.15)-0.03;
+  updateRider(env.dt||0.016, car, car.k||0, speed, replay.playing?speed:0);
 
   // 换道:车道位置
   {
@@ -994,7 +1349,8 @@ function updateScene(t, env){
 
   // 跟随相机的背景
   skyMesh.position.copy(camera.position);
-  hills.position.set(camera.position.x, car.y-30, camera.position.z);
+  // 山脚压到地形之下, 避免山与地平线之间露出天空的细缝
+  hills.position.set(camera.position.x, car.y-70, camera.position.z);
   stars.position.copy(camera.position);
   rain.position.set(camera.position.x, car.y, camera.position.z);
 
@@ -1146,7 +1502,7 @@ function bind(){
 }
 
 /* ---- 启动 ---- */
-window.__r3d={ data, replay, terrainGeo, terrainMesh, get trace(){ return TRACE; }, get span(){ return sp; } };
+window.__r3d={ data, replay, terrainGeo, terrainMesh, propGroup, riderRoot, riderState, get trace(){ return TRACE; }, get span(){ return sp; } };
 bind();
 resize();
 requestAnimationFrame(frame);
