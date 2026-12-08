@@ -375,17 +375,17 @@ function replayTrace(sp){
       let minY=pi.y;
       for(let j=i-1;j>=0;j--){
         const dj=pi.d-path[j].d;
-        if(dj>40) break;
+        if(dj>220) break;
         if(dj<16) continue;
         const dx=pi.x-path[j].x, dz=pi.z-path[j].z;
-        if(dx*dx+dz*dz<28*28) minY=Math.min(minY, path[j].y);
+        if(dx*dx+dz*dz<20*20 && path[j].y<minY-2.0) minY=path[j].y;
       }
       for(let j=i+1;j<n;j++){
         const dj=path[j].d-pi.d;
-        if(dj>40) break;
+        if(dj>220) break;
         if(dj<16) continue;
         const dx=pi.x-path[j].x, dz=pi.z-path[j].z;
-        if(dx*dx+dz*dz<28*28) minY=Math.min(minY, path[j].y);
+        if(dx*dx+dz*dz<20*20 && path[j].y<minY-2.0) minY=path[j].y;
       }
       gnd[i]=minY;
     }
@@ -436,6 +436,33 @@ function groundYAt(d){
   const b=P[lo], a=P[lo-1]||b;
   const f=b.d===a.d?1:clamp((d-a.d)/(b.d-a.d),0,1);
   return Math.min(y, G[lo-1]+(G[lo]-G[lo-1])*f);
+}
+const GROUND_SINK=1.0;
+function terrainYAt(d){ return groundYAt(d)-GROUND_SINK; }
+// 地形高度: 最近路段, 但如果另一条明显更低的路段在 20 m 内(立交/上下层),
+// 就落到较低的一条上, 保证下层路面不会被高度场埋掉。
+function terrainHeightAt(wx, wz, fallbackD){
+  const H=TRACE.spatial, P=TRACE.path;
+  if(!H||!P.length) return terrainYAt(fallbackD);
+  const CELL=TRACE.cell;
+  const cx=Math.floor(wx/CELL), cz=Math.floor(wz/CELL);
+  let best=-1, bd=Infinity, lowY=Infinity, lowD=0;
+  for(let ix=cx-1; ix<=cx+1; ix++){
+    for(let iz=cz-1; iz<=cz+1; iz++){
+      const a=H.get(ix+','+iz);
+      if(!a) continue;
+      for(let k=0;k<a.length;k++){
+        const j=a[k], p=P[j];
+        const dx=p.x-wx, dz=p.z-wz, dd=dx*dx+dz*dz;
+        if(dd<bd){ bd=dd; best=j; }
+        if(dd<20*20 && p.y<lowY){ lowY=p.y; lowD=p.d; }
+      }
+    }
+  }
+  if(best<0) return terrainYAt(fallbackD);
+  const y0=P[best].y;
+  const y=(Math.abs(lowD-P[best].d)>30 && lowY<y0-2.0) ? lowY : y0;
+  return y-GROUND_SINK;
 }
 function nearestPathIndex(wx, wz){
   const H=TRACE.spatial, P=TRACE.path;
@@ -511,6 +538,40 @@ const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(62, 1, 0.5, 1600);
 camera.rotation.order='YXZ';
 scene.add(camera);
+
+/* ---- 追踪相机: 自动向弯外侧后方偏转 + 鼠标拖动视角 ---- */
+const CAM_PITCH=0.23, CAM_DIST=5.4;
+const camCtl={ yaw:0, userYaw:0, userPitch:0, dist:CAM_DIST, dragging:false, lastX:0, lastY:0, pointerId:null };
+{
+  const dom=renderer.domElement;
+  dom.style.touchAction='none';
+  dom.style.cursor='grab';
+  dom.addEventListener('pointerdown', e=>{
+    camCtl.dragging=true; camCtl.pointerId=e.pointerId;
+    camCtl.lastX=e.clientX; camCtl.lastY=e.clientY;
+    dom.style.cursor='grabbing';
+    try{ dom.setPointerCapture(e.pointerId); }catch(_){}
+  });
+  dom.addEventListener('pointermove', e=>{
+    if(!camCtl.dragging||e.pointerId!==camCtl.pointerId) return;
+    const dx=e.clientX-camCtl.lastX, dy=e.clientY-camCtl.lastY;
+    camCtl.lastX=e.clientX; camCtl.lastY=e.clientY;
+    camCtl.userYaw=clamp(camCtl.userYaw+dx*0.0055, -1.5, 1.5);
+    camCtl.userPitch=clamp(camCtl.userPitch-dy*0.0040, -0.38, 0.78);
+  });
+  const endDrag=e=>{
+    if(camCtl.pointerId!==null && e.pointerId!==camCtl.pointerId) return;
+    camCtl.dragging=false; camCtl.pointerId=null;
+    dom.style.cursor='grab';
+  };
+  dom.addEventListener('pointerup', endDrag);
+  dom.addEventListener('pointercancel', endDrag);
+  dom.addEventListener('lostpointercapture', endDrag);
+  dom.addEventListener('wheel', e=>{
+    e.preventDefault();
+    camCtl.dist=clamp(camCtl.dist*Math.exp(e.deltaY*0.0012), 3.0, 16);
+  }, { passive:false });
+}
 
 /* ---- 天空 ---- */
 const skyUniforms={
@@ -624,21 +685,22 @@ function updateStrip(st, dNow, laneShift){
     const q=pathAt(dNow+zz);
     const nx=Math.cos(q.th), nz=Math.sin(q.th);
     const cx0=q.x-laneShift*nx, cz0=q.z-laneShift*nz;
-    const off=typeof o.offset==='function'?o.offset(zz):(o.offset||0);
-    const hw=typeof o.width==='function'?o.width(zz):(o.width||0);
+    const off=typeof o.offset==='function'?o.offset(zz,dNow+zz):(o.offset||0);
+    const hw=typeof o.width==='function'?o.width(zz,dNow+zz):(o.width||0);
     const y=q.y+(o.yOff||0);
     if(o.vertical){
       let y0=y, hh=o.height||0.8;
       if(o.toGround){
         // 梁体高度随桥面离地高度变化: 低桥时一直落到地面, 高桥时留出桥墩的空间
-        hh=clamp(q.y-groundYAt(dNow+zz)+0.5, 1.0, 6.0);
+        hh=clamp(q.y-terrainYAt(dNow+zz)+0.3, 1.0, 6.0);
         y0=q.y-hh;
       }
       pos[i*6+0]=cx0+nx*off; pos[i*6+1]=y0;   pos[i*6+2]=cz0+nz*off;
       pos[i*6+3]=cx0+nx*off; pos[i*6+4]=y0+hh; pos[i*6+5]=cz0+nz*off;
     } else {
-      pos[i*6+0]=cx0+nx*(off-hw); pos[i*6+1]=y; pos[i*6+2]=cz0+nz*(off-hw);
-      pos[i*6+3]=cx0+nx*(off+hw); pos[i*6+4]=y; pos[i*6+5]=cz0+nz*(off+hw);
+      const yA=y+(o.yA||0), yB=y+(o.yB||0);
+      pos[i*6+0]=cx0+nx*(off-hw); pos[i*6+1]=yA; pos[i*6+2]=cz0+nz*(off-hw);
+      pos[i*6+3]=cx0+nx*(off+hw); pos[i*6+4]=yB; pos[i*6+5]=cz0+nz*(off+hw);
     }
     uv[i*4+0]=0; uv[i*4+1]=(dNow+zz)/(o.vScale||12);
     uv[i*4+2]=1; uv[i*4+3]=(dNow+zz)/(o.vScale||12);
@@ -709,7 +771,7 @@ function makeConcreteTexture(){
   return tex;
 }
 // 高度场地形: 跟随相机的网格, 每个顶点高度取自路面高程
-const TER_SIZE=1800, TER_SEG=90;
+const TER_SIZE=1800, TER_SEG=120;
 const terrainGeo=new THREE.PlaneGeometry(TER_SIZE,TER_SIZE,TER_SEG,TER_SEG);
 terrainGeo.rotateX(-Math.PI/2);
 const terrainMat=new THREE.MeshStandardMaterial({ color:0x1b241b, roughness:1 });
@@ -720,19 +782,7 @@ function updateTerrain(dNow, car){
   const arr=terrainGeo.attributes.position.array;
   for(let i=0;i<arr.length;i+=3){
     const wx=car.x+arr[i], wz=car.z+arr[i+2];
-    const j=nearestPathIndex(wx,wz);
-    let d;
-    if(j>=0){
-      d=TRACE.path[j].d;
-    } else {
-      d=dNow;
-      for(let it=0; it<2; it++){
-        const q=pathAt(d);
-        const fx=Math.sin(q.th), fz=-Math.cos(q.th);
-        d=clamp(d + (wx-q.x)*fx + (wz-q.z)*fz, 0, TRACE.total+300);
-      }
-    }
-    arr[i+1]=groundYAt(d)-0.45;
+    arr[i+1]=terrainHeightAt(wx,wz,dNow);
   }
   terrainGeo.attributes.position.needsUpdate=true;
   terrainMesh.position.set(car.x, 0, car.z);
@@ -745,11 +795,24 @@ const railTex=makeRailTexture();
 const railLStrip=createStrip({ offset:-4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
 const railRStrip=createStrip({ offset: 4.55, vertical:true, height:0.8, map:railTex, yOff:0.0, order:2, vScale:6 });
 // 桥面侧壁(梁体): 路面高于地面时看起来是有厚度的桥, 而不是悬空的薄片
+// 路肩/路堤: 跟随道路, 从路缘降到地形高度, 保证近处永远看到的是精细网格
+function vergeOuter(dd){
+  const q=pathAt(dd), gy=groundYAt(dd);
+  const elev=q.y-gy, k=Math.abs(q.k||0);
+  const maxOuter=Math.min(10.5, 0.72/Math.max(k,1e-4));
+  const taper=clamp((1.4-elev)/0.9,0,1);   // 上桥时收窄, 桥身交给梁体和桥墩
+  return 4.3+(maxOuter-4.3)*taper;
+}
+const vergeLStrip=createStrip({ offset:(zz,dd)=>-(4.3+vergeOuter(dd))/2, width:(zz,dd)=>(vergeOuter(dd)-4.3)/2,
+  standard:true, roughness:1, yA:-GROUND_SINK-0.05, yB:-0.05, order:0, vScale:12 });
+const vergeRStrip=createStrip({ offset:(zz,dd)=> (4.3+vergeOuter(dd))/2, width:(zz,dd)=>(vergeOuter(dd)-4.3)/2,
+  standard:true, roughness:1, yA:-0.05, yB:-GROUND_SINK-0.05, order:0, vScale:12 });
+vergeLStrip.mesh.material=terrainMat; vergeRStrip.mesh.material=terrainMat;
 const concTex=makeConcreteTexture();
 const deckLStrip=createStrip({ offset:-4.3, vertical:true, toGround:true, map:concTex, order:1, vScale:4 });
 const deckRStrip=createStrip({ offset: 4.3, vertical:true, toGround:true, map:concTex, order:1, vScale:4 });
 const roadMat=roadStrip.mat;
-const STRIPS=[roadStrip, edgeLStrip, edgeRStrip, centerStrip, railLStrip, railRStrip, deckLStrip, deckRStrip];
+const STRIPS=[vergeLStrip, vergeRStrip, roadStrip, edgeLStrip, edgeRStrip, centerStrip, railLStrip, railRStrip, deckLStrip, deckRStrip];
 const lineMats=[edgeLStrip.mat, edgeRStrip.mat, centerStrip.mat, railLStrip.mat, railRStrip.mat, deckLStrip.mat, deckRStrip.mat];
 
 /* ---- 前灯光斑(夜间) ---- */
@@ -834,8 +897,12 @@ function buildProps(){
       // 树/灯立在地面上(桥下就是桥下的地面), 不跟着桥面升高;
       // 用和地形同一个最近路段函数, 保证和地形高度完全一致
       const j=nearestPathIndex(x,z);
-      const y=groundYAt(j>=0?TRACE.path[j].d:d)-0.1;
-      if(q.y-y>1.2) continue;   // 落在桥下/立交夹缝里的位置不放树
+      const dd=j>=0?TRACE.path[j].d:d;
+      const y0=terrainHeightAt(x,z,dd);
+      const yx=terrainHeightAt(x+3,z,dd), yz=terrainHeightAt(x,z+3,dd);
+      if(Math.max(Math.abs(yx-y0),Math.abs(yz-y0))>1.4) continue;  // 陡坡/挡墙上不放树
+      const y=y0-0.05;
+      if(q.y-y>1.2) continue;  // 落在桥下/立交夹缝里的位置不放树
       if(nearOtherRoad(x,z,d,11)) continue;
       const slot=Math.round(d/12.5);
       if((slot%8===3||slot%8===6)&&rnd()<0.8) lamps.push({x,y,z,rot:q.th+(side<0?0:Math.PI)});
@@ -844,7 +911,7 @@ function buildProps(){
   }
   // 高架段桥墩: 桥面离地较高时, 每 22 m 一根, 从地面撑到梁底
   for(let d=18; d<total-18; d+=22){
-    const q=pathAt(d), gy=groundYAt(d);
+    const q=pathAt(d), gy=terrainYAt(d);
     const h=q.y-gy;
     if(h>6.5 && !nearOtherRoad(q.x,q.z,d,5.5)) piers.push({x:q.x,z:q.z,y:gy,h:h-6.0,rot:-q.th});
   }
@@ -1105,7 +1172,7 @@ function updateRider(dt, car, k, v, animV){
   wheelR.rotation.x=riderState.wheel;
   wheelF.rotation.x=riderState.wheel;
   // 蹬车: 踏频随速度
-  if(animV>0.3) riderState.crank-=clamp(animV*0.32,0.5,9.0)*dt;
+  if(animV>0.3) riderState.crank-=clamp(animV*2.0,1.0,9.0)*dt;
   crank.rotation.x=riderState.crank;
   const phi=riderState.crank;
   for(let i=0;i<2;i++){
@@ -1291,13 +1358,33 @@ function updateScene(t, env){
   const dNow=distAtTime(TRACE.path, t);
   const car=pathAt(dNow);
   const speed=speedAtTime(t);
-  const grade=gradeAt(dNow);
-  // 追踪相机: 退到骑手身后, 画面里能看到鹈鹕骑自行车
-  const camQ=pathAt(dNow-5.5);
-  camera.position.set(camQ.x, camQ.y+2.05, camQ.z);
-  camera.rotation.y=-camQ.th;
-  camera.rotation.x=clamp(Math.atan(grade),-0.15,0.15)-0.03;
-  updateRider(env.dt||0.016, car, car.k||0, speed, replay.playing?speed:0);
+  // 追踪相机: 绕车体的球面轨道, 转弯时自动向弯外侧后方偏转
+  {
+    const kk=car.k||0;
+    const vMps=speed/3.6;
+    const targetYaw=clamp(kk*vMps*2.4, -0.42, 0.42);  // 航向滞后: 转弯时镜头留在弯外侧后方
+    const cdt=Math.max(1e-3, env.dt||0.016);
+    camCtl.yaw+=(targetYaw-camCtl.yaw)*Math.min(1, cdt*2.4);
+    if(!camCtl.dragging){
+      const decay=Math.exp(-cdt*1.7);                // 松手后缓慢回正
+      camCtl.userYaw*=decay;
+      camCtl.userPitch*=decay;
+    }
+    const yaw=camCtl.yaw+camCtl.userYaw;
+    const pitch=clamp(CAM_PITCH+camCtl.userPitch, -0.12, 1.05);
+    const anchorY=car.y+1.05;
+    const behind=car.th+Math.PI/2+yaw;               // 0=正后方, 正=偏向车左侧
+    const horiz=Math.cos(pitch)*camCtl.dist;
+    const camX=car.x+Math.cos(behind)*horiz, camZ=car.z+Math.sin(behind)*horiz;
+    let camY=anchorY+Math.sin(pitch)*camCtl.dist;
+    const groundMin=terrainHeightAt(camX,camZ,dNow)+0.7;   // 环绕时不钻到地里
+    if(camY<groundMin) camY=groundMin;
+    camera.position.set(camX, camY, camZ);
+    const lookX=car.x+Math.sin(car.th)*1.2, lookZ=car.z-Math.cos(car.th)*1.2;
+    camera.lookAt(lookX, car.y+1.0, lookZ);
+  }
+  const speedMps=speed/3.6;
+  updateRider(env.dt||0.016, car, car.k||0, speedMps, replay.playing?speedMps:0);
 
   // 换道:车道位置
   {
@@ -1502,7 +1589,7 @@ function bind(){
 }
 
 /* ---- 启动 ---- */
-window.__r3d={ data, replay, terrainGeo, terrainMesh, propGroup, riderRoot, riderState, get trace(){ return TRACE; }, get span(){ return sp; } };
+window.__r3d={ data, replay, terrainGeo, terrainMesh, propGroup, riderRoot, riderState, camCtl, camera, get trace(){ return TRACE; }, get span(){ return sp; } };
 bind();
 resize();
 requestAnimationFrame(frame);
