@@ -470,6 +470,7 @@ function replayTrace(sp){
     TRACE.cell=CELL; TRACE.spatial=hash;
   }
   TRACE.key=sp.a; TRACE.path=path; TRACE.stops=stops; TRACE.lcs=lcs; TRACE.total=d;
+  TRACE.isG=isG; TRACE.gmax=gmax;
   let maxP=0;
   for(let i=sp.i0;i<=sp.i1;i++){
     const p=rowMotorPower(rows[i]);
@@ -590,7 +591,9 @@ function sampleAtTime(t){
     pe: norm(a.accPedal)+ (norm(b.accPedal)-norm(a.accPedal))*f,
     br: norm(a.brake)+ (norm(b.brake)-norm(a.brake))*f,
     g: gearName(b.gear)||gearName(a.gear),
-    mp: mp===null?0:mp
+    mp: mp===null?0:mp,
+    la: lerpF(a.latAcc,b.latAcc),
+    lo: lerpF(a.longAcc,b.longAcc)
   };
 }
 function speedAtTime(t){
@@ -1493,6 +1496,22 @@ function updateHUD(){
     if(kw<0){ pb.style.left=(50-w)+'%'; pb.style.width=w+'%'; }
     else { pb.style.left='50%'; pb.style.width=w+'%'; }
   }
+  // G 值: 横向/纵向加速度, 统一显示为 g
+  const gl=document.getElementById('r3dGLat');
+  const gn=document.getElementById('r3dGLon');
+  const gd=document.getElementById('r3dGDot');
+  if(gl&&gn&&gd){
+    const f=TRACE.isG?1:(1/9.81);
+    const aLat=(smp.la||0)*f, aLon=(smp.lo||0)*f;
+    gl.textContent=(aLat>=0?'+':'−')+Math.abs(aLat).toFixed(2);
+    gn.textContent=(aLon>=0?'+':'−')+Math.abs(aLon).toFixed(2);
+    const R=20;
+    const px=clamp(aLat/0.8,-1,1)*R;
+    const py=clamp(-aLon/0.8,-1,1)*R;
+    gd.style.transform=`translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`;
+    const mag=Math.hypot(aLat,aLon);
+    gd.style.background=mag>0.45?'#ff5a52':(mag>0.25?'#ff9f2e':'#7ee0c0');
+  }
 }
 
 function currentWeather(t){
@@ -1875,6 +1894,11 @@ function template3(){
         <div class="hb-power-val"><span id="r3dPwrVal">+0.0</span><small>kW</small></div>
         <div class="hb-power-label" data-r3d="motorPower"></div>
         <div class="pbar power"><i id="r3dPwrBar"></i></div>
+      </div>
+      <div class="hb-g" id="r3dG">
+        <div class="hb-g-dial"><i id="r3dGDot"></i></div>
+        <div class="hb-g-vals"><span id="r3dGLat">0.00</span><span class="sep">/</span><span id="r3dGLon">0.00</span><small>g</small></div>
+        <div class="hb-power-label">G lat / long</div>
       </div>
       <div class="hb-pedals">
         <div class="pedal"><span data-r3d="accel"></span><div class="pbar"><i id="r3dAcc"></i></div></div>

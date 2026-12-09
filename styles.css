@@ -130,6 +130,15 @@
   .hb-speed small{font:600 12px/1 inherit;opacity:.65;margin-left:5px}
   .hb-gear{font:700 22px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9fd3ff;border:1px solid rgba(159,211,255,.45);border-radius:8px;padding:5px 9px}
   .hb-pedals{display:flex;gap:14px}
+  .hb-g{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:1px}
+  .hb-g-dial{position:relative;width:56px;height:56px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:radial-gradient(circle, rgba(255,255,255,.07), transparent 72%)}
+  .hb-g-dial::before{content:'';position:absolute;left:50%;top:4px;bottom:4px;width:1px;background:rgba(255,255,255,.18)}
+  .hb-g-dial::after{content:'';position:absolute;top:50%;left:4px;right:4px;height:1px;background:rgba(255,255,255,.18)}
+  .hb-g-dial i{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px;border-radius:50%;background:#7ee0c0;box-shadow:0 0 8px rgba(0,0,0,.5);transition:transform .08s linear,background .15s linear}
+  .hb-g-vals{font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .hb-g-vals .sep{opacity:.45;margin:0 2px}
+  .hb-g-vals small{font:600 9px/1 inherit;opacity:.55;margin-left:3px}
+  .repo-link{text-decoration:none;display:inline-flex;align-items:center;gap:6px}
   .pedal{display:flex;flex-direction:column;gap:5px;font:600 11px/1 ui-monospace,Menlo,monospace;opacity:.9}
   .pbar{width:118px;height:7px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden}
   .pbar i{display:block;height:100%;width:0;background:#5ee08a;border-radius:4px;transition:width .08s linear}
@@ -148,7 +157,7 @@
   .r3d-note{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.6}
   .r3d-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:340px;color:var(--muted);font-size:12.5px}
   #replayCard:fullscreen #r3dStage{height:calc(100vh - 190px)}
-  @media (max-width:640px){ .hb-pedals{display:none} .hb-power{min-width:120px} .pbar.power{width:120px} }
+  @media (max-width:640px){ .hb-pedals{display:none} .hb-power{min-width:120px} .pbar.power{width:120px} .hb-g-dial{width:44px;height:44px} .hb-g-vals{font-size:11px} }
   .batt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px}
   .batt-stat{background:rgba(9,15,30,.45);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
   .batt-stat .k{color:var(--muted);font-size:11px}
