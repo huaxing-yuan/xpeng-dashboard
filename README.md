@@ -6,7 +6,7 @@
 
 A front-end-only dashboard for driving-data exports, with a **Chinese / English / French** interface (English by default). No build step: plain HTML, CSS and JavaScript.
 
-Open `index.html`, drop in the CSV files exported by your vehicle, and explore. No server, no install, no internet connection needed. Everything is parsed locally in your browser and **never uploaded anywhere**.
+Open `index.html`, drop in the CSV files exported by your vehicle, and explore. No server, no install, no internet connection needed. Everything is parsed locally in your browser and **never uploaded anywhere**. No data handy? Click **Try sample data** to load a desensitized one-day sample (23.3 km, max 94 km/h).
 
 ## Features
 
@@ -39,9 +39,9 @@ Open `index.html`, drop in the CSV files exported by your vehicle, and explore. 
 
 ### Locally
 
-1. Download the folder: `index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js` and `three.min.js`.
+1. Download the folder: `index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`, `three.min.js` and `sample-data/` (the last is only needed for the built-in sample).
 2. Double-click `index.html` to open it in a browser.
-3. Drop in the CSV files, or click "Choose CSV files".
+3. Drop in the CSV files, click "Choose CSV files", or click "Try sample data".
 4. Open the Replay tab and use the **2D / 3D** switch to change the view.
 
 You can also host it on any static server or GitHub Pages.
@@ -59,8 +59,8 @@ Sign in to your XPENG account and download your driving data: <https://www.xpeng
 ## Privacy
 
 - All parsing, statistics and drawing happen in the browser. There is no backend and no request uploads data.
-- This repository contains no real vehicle data. Do not commit CSVs containing a VIN to a public repository.
-- The page is plain static files (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`). The only third-party code is a local copy of Three.js (`three.min.js`, MIT) used by the 3D replay — there is no CDN and no network request.
+- This repository includes one desensitized sample in `sample-data/` (VIN/model columns removed, odometer rebased, date shifted). Do not commit CSVs containing a VIN to a public repository.
+- The page is plain static files (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`, plus `sample-data/sample-bundle.js` for the sample button). The only third-party code is a local copy of Three.js (`three.min.js`, MIT) used by the 3D replay — there is no CDN and no network request.
 
 ## Development
 
@@ -72,7 +72,7 @@ There is no build step: edit `index.html` directly. All charts are drawn with th
 
 Tableau de bord XPENG purement front-end, sans dépendance ni serveur, avec une interface en **chinois / anglais / français** (anglais par défaut). Aucune étape de build : HTML, CSS et JavaScript simples.
 
-Ouvrez `index.html`, déposez les fichiers CSV exportés par votre véhicule et explorez. Aucun serveur, aucune installation, aucune connexion Internet nécessaire : tout est analysé localement dans votre navigateur et **rien n'est envoyé où que ce soit**.
+Ouvrez `index.html`, déposez les fichiers CSV exportés par votre véhicule et explorez. Aucun serveur, aucune installation, aucune connexion Internet nécessaire : tout est analysé localement dans votre navigateur et **rien n'est envoyé où que ce soit**. Pas de données sous la main ? Cliquez sur **Essayer des données d'exemple** pour charger une journée anonymisée (23,3 km, max 94 km/h).
 
 ### Fonctions
 
@@ -94,11 +94,11 @@ Colonnes de temps : `timer`, `timestamp`, `time`, `collect_time`, `ts`, etc., en
 
 ### Utilisation
 
-Téléchargez le dossier (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`, `three.min.js`), ouvrez `index.html` par double-clic, puis déposez les CSV ; l'onglet Relecture propose le commutateur **2D / 3D**. Pour obtenir vos données, connectez-vous à votre compte XPENG : <https://www.xpeng.com/data-act/my-data>. Hébergement statique possible (GitHub Pages : Settings → Pages → branche `main`, dossier `/ (root)`).
+Téléchargez le dossier (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`, `three.min.js` et `sample-data/` pour l'exemple intégré), ouvrez `index.html` par double-clic, puis déposez les CSV ou cliquez sur **Essayer des données d'exemple** ; l'onglet Relecture propose le commutateur **2D / 3D**. Pour obtenir vos données, connectez-vous à votre compte XPENG : <https://www.xpeng.com/data-act/my-data>. Hébergement statique possible (GitHub Pages : Settings → Pages → branche `main`, dossier `/ (root)`).
 
 ### Confidentialité
 
-Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne contient aucune donnée réelle de véhicule ; ne validez pas de CSV contenant un VIN dans un dépôt public. Les fichiers sont statiques (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`) ; le seul code tiers est une copie locale de Three.js (`three.min.js`, MIT) pour la relecture 3D, sans CDN ni requête réseau.
+Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt contient un seul exemple anonymisé dans `sample-data/` (colonnes VIN/modèle supprimées, compteur remis à zéro, date décalée) ; ne validez pas de CSV contenant un VIN dans un dépôt public. Les fichiers sont statiques (`index.html`, `styles.css`, `app.js`, `replay3d.html`, `replay3d.js`, plus `sample-data/sample-bundle.js` pour le bouton d'exemple) ; le seul code tiers est une copie locale de Three.js (`three.min.js`, MIT) pour la relecture 3D, sans CDN ni requête réseau.
 
 ---
 
@@ -106,7 +106,7 @@ Aucune donnée n'est publiée : tout reste dans le navigateur. Le dépôt ne con
 
 纯前端的行车数据看板，支持 **中文 / English / Français** 三种界面语言（默认英文）。无需构建，直接是 HTML / CSS / JavaScript。
 
-打开 `index.html`，把车辆导出的 CSV 拖进去即可。无需服务器、无需安装、无需联网，数据只在浏览器本地解析，**不会上传到任何地方**。
+打开 `index.html`，把车辆导出的 CSV 拖进去即可。无需服务器、无需安装、无需联网，数据只在浏览器本地解析，**不会上传到任何地方**。手头没有数据？点「使用样例数据」即可自动加载一段脱敏的一天行程（23.3 km，最高 94 km/h）。
 
 ### 功能
 

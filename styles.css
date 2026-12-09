@@ -35,6 +35,9 @@
   .btn:hover{border-color:#3b5387;background:#1b2a4d}
   .btn.primary{background:linear-gradient(135deg,#2f7bff,#5ea8ff);border-color:transparent;color:#fff;font-weight:600}
   .btn.primary:hover{filter:brightness(1.1)}
+  .btn.sample{border-style:dashed;background:transparent}
+  .btn.sample:hover{background:#1b2a4d;border-color:#3b5387}
+  .btn.sample:disabled{opacity:.6;cursor:default}
   .langsel{
     border:1px solid var(--line);background:var(--card2);color:var(--text);
     padding:7px 9px;border-radius:9px;font-size:12px;cursor:pointer;font-family:inherit;
@@ -71,6 +74,8 @@
   .drop.hover{border-color:var(--accent);background:rgba(94,168,255,.08)}
   .drop b{display:block;margin-bottom:6px;font-size:14px}
   .drop span{color:var(--muted);font-size:12px}
+  .sample-line{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .sample-line .sample-note{color:#6f7fa8;font-size:11px;line-height:1.55}
   .hint{color:#6f7fa8;font-size:11px;margin-top:16px;line-height:1.6}
   .timecard{
     margin-top:16px;background:var(--card);border:1px solid var(--line);

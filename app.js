@@ -32,10 +32,12 @@ const I18N = {
     landingTitle:'把行车数据拖进来',
     landingDesc:'选择或拖入车辆导出的三个 CSV：驾驶操作、三电能量、车身状态。数据只在你的浏览器本地解析，不会上传。',
     dropTitle:'拖拽 CSV 到这里', dropSub:'或点击下方按钮选择文件', pickFiles:'选择 CSV 文件',
+    sampleBtn:'使用样例数据', sampleNote:'自动加载一段脱敏的示例行程：23.3 km，最高 94 km/h',
+    sampleLoading:'正在加载样例…', sampleError:'样例加载失败：请确认 sample-data 目录存在，或直接导入 CSV。',
     hintName:'文件名包含 <code>operation</code> / <code>power_energy</code> / <code>status</code> 会自动识别，<br>主要看 <code>vin</code>、<code>timer</code> 等表头字段，不依赖文件名。',
     privacyTitle:'你的数据全在本地', privacyDesc:'不会上传到任何服务器，也不会离开你的浏览器。',
     downloadTitle:'还没有数据？', downloadDesc:'登录小鹏账户下载你的行车数据：',
-    localTitle:'想离线使用？', localDesc:'把 index.html、styles.css、app.js、replay3d.html、replay3d.js、three.min.js 放在同一文件夹，双击 index.html 即可本地打开，不需要服务器或联网。',
+    localTitle:'想离线使用？', localDesc:'把 index.html、styles.css、app.js、replay3d.html、replay3d.js、three.min.js 和 sample-data/ 放在同一文件夹，双击 index.html 即可本地打开，不需要服务器或联网。',
     timeRange:'时间范围', compressGaps:'压缩无数据空档',
     overviewHint:'在下方拖动选择时段 · 拖两端调整范围 · 拖中间平移 · 双击恢复全部；图表默认压缩无数据的长间隔',
     tabDash:'概览', tabDrive:'驾驶', tabEnergy:'能量', tabBody:'车身',
@@ -91,10 +93,12 @@ const I18N = {
     landingTitle:'Drop your driving data here',
     landingDesc:'Choose or drop the three CSV files exported by your vehicle: driving, energy and body status. Data is parsed only in your browser and is never uploaded.',
     dropTitle:'Drag CSV files here', dropSub:'or use the button below', pickFiles:'Choose CSV files',
+    sampleBtn:'Try sample data', sampleNote:'Auto-load a desensitized sample: 23.3 km, max 94 km/h',
+    sampleLoading:'Loading sample…', sampleError:'Could not load the sample. Check the sample-data folder, or import your CSVs.',
     hintName:'File names containing <code>operation</code> / <code>power_energy</code> / <code>status</code> are detected automatically.<br>Detection uses headers such as <code>vin</code> and <code>timer</code>, not just the file name.',
     privacyTitle:'Your data stays local', privacyDesc:'Nothing is uploaded to any server and nothing leaves your browser.',
     downloadTitle:"Don't have your data yet?", downloadDesc:'Sign in to your XPENG account to download it:',
-    localTitle:'Want to use it offline?', localDesc:'Keep index.html, styles.css, app.js, replay3d.html, replay3d.js and three.min.js in one folder, then double-click index.html. No server or internet connection is required.',
+    localTitle:'Want to use it offline?', localDesc:'Keep index.html, styles.css, app.js, replay3d.html, replay3d.js, three.min.js and the sample-data folder in one folder, then double-click index.html. No server or internet connection is required.',
     timeRange:'Time range', compressGaps:'Compress gaps',
     overviewHint:'Drag to select a period · drag the handles to adjust · drag the middle to move · double-click to reset; long gaps are compressed by default',
     tabDash:'Overview', tabDrive:'Driving', tabEnergy:'Energy', tabBody:'Body',
@@ -150,10 +154,12 @@ const I18N = {
     landingTitle:'Déposez vos données de conduite ici',
     landingDesc:"Sélectionnez ou déposez les trois fichiers CSV exportés par votre véhicule : conduite, énergie et carrosserie. Les données sont analysées uniquement dans votre navigateur et ne sont jamais envoyées.",
     dropTitle:'Glissez les fichiers CSV ici', dropSub:'ou utilisez le bouton ci-dessous', pickFiles:'Choisir des fichiers CSV',
+    sampleBtn:"Essayer des données d'exemple", sampleNote:"Charge un trajet d'exemple anonymisé : 23,3 km, max 94 km/h",
+    sampleLoading:"Chargement de l'exemple…", sampleError:"Impossible de charger l'exemple. Vérifiez le dossier sample-data, ou importez vos CSV.",
     hintName:"Les noms contenant <code>operation</code> / <code>power_energy</code> / <code>status</code> sont détectés automatiquement.<br>La détection utilise les en-têtes comme <code>vin</code> et <code>timer</code>, pas seulement le nom du fichier.",
     privacyTitle:'Vos données restent en local', privacyDesc:"Rien n'est envoyé à un serveur et rien ne quitte votre navigateur.",
     downloadTitle:'Pas encore de données ?', downloadDesc:'Connectez-vous à votre compte XPENG pour les télécharger :',
-    localTitle:'Utiliser hors ligne ?', localDesc:"Placez index.html, styles.css, app.js, replay3d.html, replay3d.js et three.min.js dans un même dossier, puis ouvrez index.html par double-clic. Aucun serveur ni connexion Internet n’est nécessaire.",
+    localTitle:'Utiliser hors ligne ?', localDesc:"Placez index.html, styles.css, app.js, replay3d.html, replay3d.js, three.min.js et le dossier sample-data dans un même dossier, puis ouvrez index.html par double-clic. Aucun serveur ni connexion Internet n’est nécessaire.",
     timeRange:'Période', compressGaps:'Compresser les lacunes',
     overviewHint:"Faites glisser pour sélectionner une période · déplacez les poignées pour ajuster · faites glisser le milieu pour décaler · double-cliquez pour tout afficher ; les longues lacunes sont compressées par défaut",
     tabDash:"Vue d'ensemble", tabDrive:'Conduite', tabEnergy:'Énergie', tabBody:'Carrosserie',
@@ -3790,12 +3796,46 @@ async function handleFileList(list){
   }
 }
 
+/* 样例数据：按需加载打包脚本，file:// 离线也能用 */
+function loadSampleBundle(){
+  if(window.__XPENG_SAMPLE_DATA && window.__XPENG_SAMPLE_DATA.files) return Promise.resolve(window.__XPENG_SAMPLE_DATA);
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement('script');
+    s.src='sample-data/sample-bundle.js';
+    s.async=true;
+    s.onload=()=>{
+      if(window.__XPENG_SAMPLE_DATA && window.__XPENG_SAMPLE_DATA.files) resolve(window.__XPENG_SAMPLE_DATA);
+      else reject(new Error('Sample bundle did not initialize'));
+    };
+    s.onerror=()=>reject(new Error('Failed to load sample bundle'));
+    document.head.appendChild(s);
+  });
+}
+
 $('#langSel').addEventListener('change',e=>setLang(e.target.value));
 
 $('#exportBtn').addEventListener('click',exportCSV);
 $('#openBtn').addEventListener('click',()=>$('#fileInput').click());
 $('#pickBtn').addEventListener('click',()=>$('#fileInput').click());
 $('#fileInput').addEventListener('change',e=>handleFileList(e.target.files));
+
+const sampleBtn=$('#sampleBtn');
+if(sampleBtn) sampleBtn.addEventListener('click', async ()=>{
+  if(sampleBtn.disabled) return;
+  sampleBtn.disabled=true;
+  sampleBtn.textContent=tr('sampleLoading');
+  try{
+    const bundle=await loadSampleBundle();
+    const files=bundle.files.map(f=>new File([f.text], f.name, {type:'text/csv'}));
+    await handleFileList(files);
+  }catch(err){
+    console.error(err);
+    toast(tr('sampleError'));
+  }finally{
+    sampleBtn.disabled=false;
+    sampleBtn.textContent=tr('sampleBtn');
+  }
+});
 
 ['dragenter','dragover'].forEach(ev=>{
   window.addEventListener(ev,e=>{
